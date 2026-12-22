@@ -227,8 +227,9 @@ the boot. `forth/CONTRACT.md`, section 7, is the design.
 
 **The disk.**  `tinycc/one-boot-disk.py` writes it in the layout of
 live-bootstrap's `lib/generator.py`: builder-hex0's stage 1 (assembled by
-hex0-seed), its stage-2 hex0 source, zeros to sector 175, then 80
-directories and 186 files:
+hex0-seed), its stage-2 hex0 source and zeros up to sector 175.
+The generated `one-boot.list` names every directory, file and startup
+command that follows. The files include
 - `seed/000-seed.hex0` and stage0-posix's
   `vendor/stage0-posix/x86/kaem-minimal.hex0`;
 - the Forth the seed reads: `forth/`, the compiler layers of
