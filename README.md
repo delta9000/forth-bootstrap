@@ -105,11 +105,10 @@ for the interfaces a replacement must preserve.
 
 ## Running it
 
-An x86-64 Linux host whose kernel runs i386 programs (IA32 emulation),
-with `bash`, coreutils and `python3`.  The boots need
-`qemu-system-x86_64` and a writable `/dev/kvm`; the checks also use GNU
-`as` and `objcopy`, `strace`, `bwrap` and `gcc -m32`, and skip what they
-cannot run.
+The full suite uses x86-64 Linux with native i386 execution, Bash,
+coreutils, Python 3, GNU `as` and `objcopy`, `strace`, `bwrap` and
+`gcc -m32`. The boots default to `qemu-system-x86_64` with writable
+`/dev/kvm`.
 
 Start at the root of this checkout. If you came from the book, use its
 `forth-bootstrap/` submodule so the chapters and the compiler have the
@@ -120,6 +119,20 @@ git submodule update --init --recursive
 python3 tools/fetch-archives.py    # four archives, 2.2 MB, sha256-pinned
 ./check-all.sh                     # fourteen checks, about two minutes
 ```
+
+Without native i386 execution or KVM you can still check the seed and
+replay the one boot. After the submodules and archives are in place,
+install QEMU user and system emulation and allow 4 GiB for the guest.
+
+```sh
+I386_RUNNER=qemu-i386 tests/seed/test.sh
+I386_RUNNER=qemu-i386 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh
+```
+
+The first setting runs the i386 host programs under QEMU. The second
+selects software emulation for the guest. Both are optional. These two
+checks leave the native syscall traces and sandboxed host replay to
+the full suite.
 
 `check-all.sh`'s header lists the checks.  A fifteenth, step 11, runs
 only when asked (`CHECK_STANDIN=1 ./check-all.sh`) and is otherwise

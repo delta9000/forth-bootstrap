@@ -4,6 +4,7 @@
 # stage 1 preassembled.
 #
 #     tests/tinycc/one-boot-check.sh        (./check-all.sh step 15)
+#     I386_RUNNER=qemu-i386 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh
 #     tests/tinycc/one-boot-check.sh --probe    exit 0 when this can run here
 #
 # The disk (tinycc/one-boot-disk.py) holds builder-hex0's two stages
@@ -60,7 +61,14 @@ probe() {
     [ -x "$HEX0" ] || { echo "missing: $HEX0 (the vendor/stage0-posix submodule)"; return 1; }
     command -v "$QEMU" > /dev/null || { echo "missing: $QEMU"; return 1; }
     command -v python3 > /dev/null || { echo "missing: python3"; return 1; }
-    [ -w /dev/kvm ] || { echo "no KVM (/dev/kvm)"; return 1; }
+    if [ -n "${I386_RUNNER:-}" ]; then
+        command -v "$I386_RUNNER" >/dev/null || { echo "missing: $I386_RUNNER"; return 1; }
+    fi
+    case ${QEMU_ACCEL:-kvm} in
+        kvm) [ -w /dev/kvm ] || { echo "no KVM (/dev/kvm), try QEMU_ACCEL=tcg"; return 1; } ;;
+        tcg) ;;
+        *) echo "QEMU_ACCEL must be kvm or tcg"; return 1 ;;
+    esac
     for a in tcc-0.9.26.tar.gz mes-0.28.tar.gz $LB.tar.gz $BH.tar.gz; do
         [ -f "$IN/$a" ] || { echo "missing $IN/$a (python3 tools/fetch-archives.py $IN/$a)"; return 1; }
     done
@@ -79,13 +87,18 @@ mkdir -p "$OUT"
 # ---- on the host: live-bootstrap's tree, builder-hex0's stages, the disk ----
 tinycc/build-tools.sh | tail -1
 seed/build.sh > /dev/null
+sha256sum -c tests/pins/seed.sha256
 BIN=build-out/tinycc/bin
-"$BIN/sha256sum" --check tinycc/builder-hex0.SOURCES > /dev/null \
+runner=()
+if [ -n "${I386_RUNNER:-}" ]; then
+    runner=("$(realpath -e "$(command -v "$I386_RUNNER")")")
+fi
+"${runner[@]}" "$BIN/sha256sum" --check tinycc/builder-hex0.SOURCES > /dev/null \
     || fail "$IN/$BH.tar.gz: sha256 differs from tinycc/builder-hex0.SOURCES"
 rm -rf "$IN/$BH"
-"$BIN/ungz" --file "$IN/$BH.tar.gz" --output "$OUT/builder-hex0.tar" 2> /dev/null \
+"${runner[@]}" "$BIN/ungz" --file "$IN/$BH.tar.gz" --output "$OUT/builder-hex0.tar" 2> /dev/null \
     || fail "ungz failed on $BH.tar.gz"
-(cd "$IN" && ../tinycc/bin/untar --non-strict --file ../tinycc/one-boot/builder-hex0.tar \
+(cd "$IN" && "${runner[@]}" ../tinycc/bin/untar --non-strict --file ../tinycc/one-boot/builder-hex0.tar \
     > /dev/null 2>&1) \
     || fail "untar failed on $BH.tar"
 "$HEX0" "$IN/$BH/builder-hex0-x86-stage1.hex0" "$OUT/stage1.bin"
@@ -94,10 +107,16 @@ python3 -I tinycc/one-boot-disk.py "$OUT" "$OUT/stage1.bin"
 # ---- the boot: builder-hex0, as live-bootstrap's rootfs.py starts it ----
 # A command that is not there stops the machine without ending QEMU, hence
 # the timeout.
+accel=(-enable-kvm -machine kernel-irqchip=split)
+limit=600
+if [ "${QEMU_ACCEL:-kvm}" = tcg ]; then
+    accel=(-accel tcg -nic none)
+    limit=3600
+fi
 rc=0
 start=$(date +%s)
-timeout 600 "$QEMU" -enable-kvm -m 4096M -smp 1 -drive file="$OUT/disk.img",format=raw \
-    -machine kernel-irqchip=split -no-reboot -nographic < /dev/null > "$OUT/boot.log" 2>&1 || rc=$?
+timeout "$limit" "$QEMU" "${accel[@]}" -m 4096M -smp 1 -drive file="$OUT/disk.img",format=raw \
+    -no-reboot -nographic < /dev/null > "$OUT/boot.log" 2>&1 || rc=$?
 echo "one-boot-check: the boot (builder-hex0) qemu exit $rc after $(($(date +%s) - start)) s"
 [ "$rc" = 0 ] || { tail -20 "$OUT/boot.log" >&2; fail "the boot (log: $OUT/boot.log)"; }
 tr -d '\r' < "$OUT/boot.log" > "$OUT/boot.txt"

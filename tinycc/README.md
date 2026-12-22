@@ -221,9 +221,15 @@ The checks around it (`./check-all.sh` steps 08 to 12):
 
 `tests/tinycc/one-boot-check.sh` (`./check-all.sh` step 15) goes
 from two hex0 sources to live-bootstrap's tcc-0.9.26 on builder-hex0 in
-one QEMU boot of 25 s with KVM. The host assembles the 512-byte stage 1.
+one QEMU boot. The host assembles the 512-byte stage 1.
 Everything else that runs in the guest is assembled or compiled during
 the boot. `forth/CONTRACT.md`, section 7, is the design.
+
+Set `QEMU_ACCEL=tcg` for software emulation. This allows up to an hour
+for the guest, compared with ten minutes under KVM. For this check,
+`I386_RUNNER=qemu-i386` runs the i386 programs that prepare the disk
+on hosts without native IA32 support. Both settings leave the disk
+format, guest commands and digest comparisons unchanged.
 
 **The disk.**  `tinycc/one-boot-disk.py` writes it in the layout of
 live-bootstrap's `lib/generator.py`: builder-hex0's stage 1 (assembled by

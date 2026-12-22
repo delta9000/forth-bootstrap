@@ -11,7 +11,8 @@
 # which reads tinycc/m2libc-native.c and then the SOURCEs as one unit
 # and writes OUT, a static ELF32 program for Linux's int 0x80 and for
 # builder-hex0.  The seed is ./seed-forth (seed/build.sh builds
-# it here), an i386 program, so the host kernel needs its IA32 support.
+# it here). Set I386_RUNNER=qemu-i386 to run the seed and the tools
+# on a host without native IA32 support. System call tracing needs IA32.
 #
 # Writes
 #   build-out/tinycc/kaem   vendor/mescc-tools/Kaem, its three files
@@ -70,6 +71,11 @@ SEED=${SEED_FORTH:-./seed-forth}
 
 fail() { echo "build-tools: $*" >&2; exit 1; }
 
+runner=()
+if [ -n "${I386_RUNNER:-}" ]; then
+    [ -z "${SEED_TRACE:-}" ] || fail "SEED_TRACE requires native i386 execution"
+    runner=("$(realpath -e "$(command -v "$I386_RUNNER")")")
+fi
 [ -f "$X/untar.c" ] || fail "$X missing; git submodule update --init --recursive vendor/stage0-posix"
 [ -n "${SEED_FORTH:-}" ] || seed/build.sh > /dev/null
 
@@ -83,7 +89,7 @@ compile() {
     local out=$1 rc=0 name=${1#"$OUT/"}
     shift
     ${SEED_TRACE:+strace -o "$SEED_TRACE/${name//\//-}.strace"} \
-        "$SEED" forth/010-lib.fth tinycc/jobs/tool.fth "$out" "$@" \
+        "${runner[@]}" "$SEED" forth/010-lib.fth tinycc/jobs/tool.fth "$out" "$@" \
         > "$OUT/tool.log" 2>&1 || rc=$?
     if [ "$rc" != 0 ] || [ -s "$OUT/tool.log" ] || [ ! -s "$out" ]; then
         head -c 2000 "$OUT/tool.log" >&2
@@ -105,29 +111,29 @@ done
 for a in tcc-0.9.26.tar.gz mes-0.28.tar.gz $LB.tar.gz; do
     [ -f "$IN/$a" ] || fail "$IN/$a missing; run python3 tools/fetch-archives.py $IN/$a"
 done
-"$BIN/sha256sum" --check tinycc/SOURCES > "$OUT/sources.check" \
+"${runner[@]}" "$BIN/sha256sum" --check tinycc/SOURCES > "$OUT/sources.check" \
     || { cat "$OUT/sources.check" >&2; fail "an archive differs from tinycc/SOURCES"; }
 
 # live-bootstrap's tree, by the stock tools; simple-patch from it
-"$BOOT/ungz" --file "$IN/$LB.tar.gz" --output "$OUT/lb.tar" 2> /dev/null \
+"${runner[@]}" "$BOOT/ungz" --file "$IN/$LB.tar.gz" --output "$OUT/lb.tar" 2> /dev/null \
     || fail "stock ungz failed on $LB.tar.gz"
-(cd "$OUT/lb-boot" && ../bin-boot/untar --non-strict --file ../lb.tar > /dev/null 2>&1) \
+(cd "$OUT/lb-boot" && "${runner[@]}" ../bin-boot/untar --non-strict --file ../lb.tar > /dev/null 2>&1) \
     || fail "stock untar failed on $LB.tar"
 compile "$BIN/simple-patch" "$OUT/lb-boot/$LB/steps/simple-patch-1.0/src/simple-patch.c"
 
 # ungz and untar with our patches, and live-bootstrap's tree again
 for p in ungz:ungz-unsigned-bytes untar:untar-ustar-prefix; do
     t=${p%%:*}
-    "$BIN/catm" "$TS/$t.c" "$X/$t.c"
-    "$BIN/simple-patch" "$TS/$t.c" "tinycc/tools/${p#*:}.before" "tinycc/tools/${p#*:}.after" \
+    "${runner[@]}" "$BIN/catm" "$TS/$t.c" "$X/$t.c"
+    "${runner[@]}" "$BIN/simple-patch" "$TS/$t.c" "tinycc/tools/${p#*:}.before" "tinycc/tools/${p#*:}.after" \
         || fail "tinycc/tools/${p#*:}.before is not in $X/$t.c"
     compile "$BIN/$t" "$TS/$t.c"
 done
-"$BIN/ungz" --file "$IN/$LB.tar.gz" --output "$OUT/lb.tar" 2> /dev/null \
+"${runner[@]}" "$BIN/ungz" --file "$IN/$LB.tar.gz" --output "$OUT/lb.tar" 2> /dev/null \
     || fail "ungz failed on $LB.tar.gz"
-(cd "$OUT/lb" && ../bin/untar --non-strict --file ../lb.tar > /dev/null 2>&1) \
+(cd "$OUT/lb" && "${runner[@]}" ../bin/untar --non-strict --file ../lb.tar > /dev/null 2>&1) \
     || fail "untar failed on $LB.tar"
-"$BIN/rm" "$OUT/lb.tar"
+"${runner[@]}" "$BIN/rm" "$OUT/lb.tar"
 
 compile "$BIN/checksum-transcriber" "$OUT/lb/$LB/steps/checksum-transcriber-1.0/src/checksum-transcriber.c"
 
