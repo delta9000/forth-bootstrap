@@ -5,7 +5,7 @@ Briefing for Claude Code sessions on forth-bootstrap.
 ## What this is
 
 One bootstrap route, in one boot of builder-hex0 from a disk of sources:
-the kernel's built-in hex0 assembles a 1,191-byte Forth
+the kernel's built-in hex0 assembles a 1,020-byte Forth
 (`seed/000-seed.hex0`); that Forth loads a library (`forth/`) and a C
 compiler written in Forth (`cc/`); the compiler builds kaem, eleven tools
 and tcc 0.9.26 with Mes libc (`tinycc/`); live-bootstrap's own
@@ -33,7 +33,7 @@ What the steps hold fixed:
   `tinycc/` leaves every hash as it is; a hash that moves is a changed
   compiler, and the commit that means it updates the line and says why.
 - The seed: the bytes of `seed/000-seed.hex0` are frozen (`seed-forth`
-  is `b5f70ffb…`).  Its comments change only to keep a path or a
+  is `ddf07eb8…`).  Its comments change only to keep a path or a
   reference true; `seed/build.sh` strips them, so the image cannot move.
 - The gates: `tests/cc/gates/run-gates.sh`, 130 cases.  A die gate pins
   an error code and a line; a refusal is removed only with its gate and a

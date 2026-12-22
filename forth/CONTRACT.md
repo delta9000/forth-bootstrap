@@ -76,9 +76,8 @@ Why TOS is edx:eax: it is the pair the processor itself uses for 64-bit
 products, dividends and sign extension, so the seed's `*`, `/` and
 `syscall6` need no moves, and `xchg` with eax has the one encoding both
 assemblers agree on (SPEC 12, rule 7). Why esi and not ebp: `[esi]`
-needs no displacement byte, and with the sysvars reached by absolute
-address no base register is needed at all, which leaves four scratch
-registers.
+needs no displacement byte. A routine can use a temporary base for
+the sysvars, leaving all four scratch registers free at word boundaries.
 
 ## 3. Which files carry the host
 
@@ -173,7 +172,9 @@ why they hold:
   5.2 traces all four).
 - the control-flow words `if,` to `again,`, and `until,`: the cell
   after a branch call is laid by `,` and read by `@`, 8 bytes.
-- `immediate`, `found-immediate?`: the header layout (SPEC 6.1).
+- `immediate` and `found-immediate?` reach the flags at header offset 4,
+  just after the i386 link (SPEC 6.1). LATEST and LAST_FOUND still hold
+  whole cells.
 - `,4`: `256 /` on a 64-bit cell, with the seed's unsigned `/`.
 - `compile-literal`, `hex-lay`: built on `push-imm64,` and `call,`.
 
@@ -248,10 +249,12 @@ This preserves the base address modulo eight. A dictionary buffer can
 begin at any byte. `cc/test-020-cc-arena.fth` checks the stride for a
 nine-byte request and an eight-byte request.
 
-The hash walk (`fh-insert`, `fh-index`, `fh-find`) is Forth: 4,096
-8-byte buckets, 16-byte nodes of a link and a header address, header
-offsets 9 and 10, LAST_FOUND through
-`latest 16 +`. `' find ' fh-find native!` puts it in place of the seed's
+The hash walk (`fh-insert`, `fh-index`, `fh-find`) uses 4,096 eight-byte
+buckets. Each 16-byte node holds two cells, a link and a header address.
+In the dictionary itself, `fh-index` reads a four-byte link with `ptr@`.
+The name length is at offset 5 and the name starts at offset 6.
+`fh-find` writes LAST_FOUND through `latest 16 +`.
+`' find ' fh-find native!` puts it in place of the seed's
 `find`. Everything after it in the file (the lexer's state block,
 `cc-die`, `cc-check-cap`, `cc-alloc`) is Forth as well.
 
@@ -369,7 +372,8 @@ names (section 6.5). The cost in the seed is two stores at entry and a
 
 | word | effect | behaviour |
 |---|---|---|
-| `arg` | ( i -- zaddr \| 0 ) | the i-th argument's address, 0 past the last. The kernel's pointers are 4 bytes: the cell read at the address in ARGV plus 4·i is masked to its low half |
+| `ptr@` | ( a -- addr ) | Read a cell and mask it to its low 32 bits. All eight bytes must be readable, even though only four hold the pointer. |
+| `arg` | ( i -- zaddr \| 0 ) | Read the i-th argument pointer with `ptr@` at the address in ARGV plus 4·i. The slot at argc holds zero. |
 | `included` | ( zaddr -- ) | open the NUL-terminated path read-only. A negative descriptor is fatal: the path, `?` and a newline on descriptor 1, exit 2. Otherwise push the current INPUT on the include stack and make the new descriptor INPUT |
 | `include` | ( "name" -- ) | read a token, put a NUL after it in the token buffer (which has two spare bytes, SPEC 3.3), `included` |
 
@@ -712,7 +716,7 @@ tag `experiments-2026-11-21` compiling the same sources; this host
 reproduced them, and since that host left the branch they are fixed
 values with step 10 behind them.
 
-**[measured]** with the seed, `seed/000-seed.hex0` (1,191 bytes,
+**[measured]** with the earlier eight-byte links, at `591b2df` (1,191 bytes,
 `b5f70ffb…`): `tests/tinycc/seed-check.sh` passes on Linux, and the one
 boot exports 33 files that all compare equal: the two programs the
 built-in `hex0` assembled (the seed as hex0-seed assembles it on the

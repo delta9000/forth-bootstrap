@@ -7,7 +7,7 @@
 #
 # The seed (seed/SPEC.md 13.1)
 #   01  seed/build.sh: hex0-seed assembles seed/000-seed.hex0
-#       into the 1191-byte seed-forth pinned in tests/pins/seed.sha256;
+#       into the 1020-byte seed-forth pinned in tests/pins/seed.sha256;
 #       tests/seed/asm-check.py:
 #       its comments equal GNU as, and llvm-mc where installed (needs as)
 #   02  tests/seed/test.sh: the seed's own cases; tests/reference.py
@@ -121,7 +121,7 @@ probed() {
 }
 
 need 01-seed as python3 && run "01-seed" sh -c \
-    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 1191 ] &&
+    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 1020 ] &&
     sha256sum -c tests/pins/seed.sha256 && python3 tests/seed/asm-check.py'
 run "02-seed-tests" tests/seed/test.sh
 need 03-seed-strace strace python3 && run "03-seed-strace" tests/seed/test.sh --strace

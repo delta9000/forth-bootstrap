@@ -1,6 +1,6 @@
 #!/bin/sh
 # tests/seed/boot-check.sh -- the i386 seed on builder-hex0, in one
-# boot under QEMU/KVM (a second or two).
+# boot under QEMU/KVM. Set QEMU_ACCEL=tcg for software emulation.
 #
 # The disk (tests/seed/boot.list) holds seed/000-seed.hex0 and
 # two Forth files.  In the boot:
@@ -29,7 +29,11 @@ probe() {
     for tool in qemu-system-x86_64 python3 od; do
         command -v "$tool" > /dev/null 2>&1 || { echo "missing: $tool"; return 1; }
     done
-    [ -w /dev/kvm ] || { echo "no KVM (/dev/kvm)"; return 1; }
+    case ${QEMU_ACCEL:-kvm} in
+        kvm) [ -w /dev/kvm ] || { echo "no KVM (/dev/kvm), try QEMU_ACCEL=tcg"; return 1; } ;;
+        tcg) ;;
+        *) echo "QEMU_ACCEL must be kvm or tcg"; return 1 ;;
+    esac
     [ -x vendor/stage0-posix/bootstrap-seeds/POSIX/AMD64/hex0-seed ] \
         || { echo "missing: the vendor/stage0-posix submodule"; return 1; }
     [ -f build-out/tinycc-inputs/builder-hex0-a2781242d19e6be891b453d8fa827137ab5db31a/builder-hex0-x86-stage2.hex0 ] \
@@ -42,6 +46,7 @@ fi
 why=$(probe) || { echo "tests/seed/boot-check.sh: $why" >&2; exit 1; }
 
 seed/build.sh
+sha256sum -c tests/pins/seed.sha256
 W=build-out/builder-hex0-probe
 mkdir -p "$W"
 tests/builder-hex0/boot.sh ../seed/boot.list seed-boot.log "${BOOT_TIMEOUT:-120}"

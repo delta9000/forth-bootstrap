@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/seed/test.sh -- the i386 seed alone (seed/SPEC.md 13.1).
 #
-#   tests/seed/test.sh            every case
+#   tests/seed/test.sh            every case and the full-cell arithmetic checks
+#   I386_RUNNER=qemu-i386 tests/seed/test.sh   run those checks under QEMU
 #   tests/seed/test.sh --strace   the same cases, each run under
 #                                      strace -f, with its system calls
 #                                      checked by strace-check.py
@@ -39,6 +40,14 @@ STRACE=0
 
 seed/build.sh
 SEED=$ROOT/seed-forth
+runner=()
+if [ -n "${I386_RUNNER:-}" ]; then
+    if [ "$STRACE" = 1 ]; then
+        echo "tests/seed/test.sh: --strace requires native i386 execution" >&2
+        exit 1
+    fi
+    runner=("$(realpath -e "$(command -v "$I386_RUNNER")")")
+fi
 
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -66,7 +75,7 @@ run() {
         (cd "$W" && timeout 60 strace -f -o trace "$SEED" "$@" > out) || ec=$?
         trace_error=$(python3 -I "$ROOT/tests/seed/strace-check.py" "$W/trace" "$opens") || true
     else
-        (cd "$W" && timeout 60 "$SEED" "$@" > out) || ec=$?
+        (cd "$W" && timeout 60 "${runner[@]}" "$SEED" "$@" > out) || ec=$?
     fi
     out=$(hex "$W/out")
 }
@@ -135,7 +144,7 @@ FLOW=': - dup nand 1 + + ;
 : here state 16 + @ ;
 : , here ! here 8 + state 16 + ! ;
 : c, here c! here 1 + state 16 + ! ;
-: immediate 1 state 8 + @ 8 + c! ;
+: immediate 1 state 8 + @ 4 + c! ;
 : execute >r ;
 : r@ r> r> dup >r swap >r ;
 : branch r> @ >r ;
@@ -293,8 +302,8 @@ check "find: the newest definition wins" 0 'AB' prelude $': w 65 emit ; w : w 66
 check "find: a word is findable inside its own definition" 0 'A' prelude $': again again ; 65 emit\n'
 check "find: any address, exact length, exact case" 0 "$F8$Z8$Z8$Z8" prelude \
     "${DOT8}${MINUS}${TICK}"$'100 state 500 + c! 117 state 501 + c! 112 state 502 + c! 68 state 503 + c!\nstate 500 + 3 find tick dup - 0= .8 state 500 + 2 find .8 state 500 + 4 find .8 state 503 + 1 find .8\n'
-check "find: LAST_FOUND is the header, xt = header + 10 + nlen" 0 "$F8" prelude \
-    "${DOT8}${MINUS}${TICK}"$': t tick state 24 + @ 14 + - 0= .8 ; t swap\n'
+check "find: LAST_FOUND is the header, xt = header + 6 + nlen" 0 "$F8" prelude \
+    "${DOT8}${MINUS}${TICK}"$': t tick state 24 + @ 10 + - 0= .8 ; t swap\n'
 check "key: the byte right after the calling token, and 0 at the end" 0 'ZA' prelude \
     $': k key emit ; : z key 65 + emit ; k\nZz'
 check "key: the byte after a one-byte separator, whatever it is" 0 '\x0a ' prelude $': k key emit ; k \nk\t \n'
@@ -302,14 +311,15 @@ check "key: the byte after a one-byte separator, whatever it is" 0 '\x0a ' prelu
 # token, so : finds no token; its header has nlen 0, find matches it for
 # u = 0, and HERE is just after it.
 check ": at the end of the file makes a header with an empty name" 0 'AAA' prelude \
-    "${MINUS}"$': latest state 8 + @ ;\n: go : latest 9 + c@ 65 + emit state 0 find latest 10 + - 0= 66 + emit state 16 + @ latest 10 + - 0= 66 + emit ;\ngo'
+    "${MINUS}"$': latest state 8 + @ ;\n: go : latest 5 + c@ 65 + emit state 0 find latest 6 + - 0= 66 + emit state 16 + @ latest 6 + - 0= 66 + emit ;\ngo'
 check ": is not immediate, sets STATE to 1 and links to the header before" 0 'BAA' prelude \
-    "${MINUS}"$': latest state 8 + @ ;\n: mk : state @ 65 + emit 0 state ! ;\nlatest state 600 + ! mk new latest @ state 600 + @ - 0= 66 + emit latest 8 + c@ 65 + emit\n'
-check "; is immediate and sets STATE to 0" 0 'BA' prelude "${TICK}"$': f tick drop state 24 + @ 8 + c@ 65 + emit ; f ; : t ; state @ 65 + emit\n'
+    "${MINUS}"$': latest state 8 + @ ;\n: ptr@ @ 4294967295 nand dup nand ;\n: mk : state @ 65 + emit 0 state ! ;\nlatest state 600 + ! mk new latest ptr@ state 600 + @ - 0= 66 + emit latest 4 + c@ 65 + emit\n'
+check "; is immediate and sets STATE to 0" 0 'BA' prelude "${TICK}"$': f tick drop state 24 + @ 4 + c@ 65 + emit ; f ; : t ; state @ 65 + emit\n'
 # The bytes laid down: ; lays C2 04 00, a compiled word lays 6A 00 E8 and a
 # rel32 counted from the end of those seven bytes.  w's body is a call to
-# nop, 21 bytes back from the call's end; rec's is a call to itself.
-check "; lays C2 04 00 and a compiled word lays 6A 00 E8 rel32" 0 '\x6a\x00\xe8\xeb\xff\xff\xff\xc2\x04\x00\x6a\x00\xe8\xf9\xff\xff\xff\xc2\x04\x00' prelude \
+# nop, 17 bytes back from the call's end (3 for nop's return, 7 for w's
+# header and 7 for the call). rec's call is to itself.
+check "; lays C2 04 00 and a compiled word lays 6A 00 E8 rel32" 0 '\x6a\x00\xe8\xef\xff\xff\xff\xc2\x04\x00\x6a\x00\xe8\xf9\xff\xff\xff\xc2\x04\x00' prelude \
     "${TICK}"$': nop ; : w nop ; : rec rec ;\n: b dup c@ emit 1 + ; : dump b b b b b b b b b b drop ;\ntick w dump tick rec dump\n'
 check "a compiled literal takes at most 18 bytes and : lays no prologue" 0 'AA' prelude \
     "${MINUS}${TICK}"$': here state 16 + @ ;\n: lit 12345678901234567890 ;\nhere tick lit - 3 - 19 / 0= 66 + emit\n: e ; here tick e - 3 - 0= 66 + emit\n'
@@ -370,3 +380,6 @@ else
 fi
 echo "  $REFERENCED cases' expected values agree with tests/reference.py"
 [ "$FAILED" = 0 ]
+if [ "$STRACE" = 0 ]; then
+    python3 -I tests/seed/arithmetic.py "${runner[@]}" "$SEED"
+fi

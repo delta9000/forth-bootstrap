@@ -76,12 +76,12 @@ Verified, for data:
     point, the file size, 32 MiB and e_shnum.  The values must be those of
     SPEC section 2.
   - Dictionary headers ("--- NAME @ 0xNNN --- header", rule 11): stated
-    offset equals the offset; link (8 bytes) equals the comment, and the
+    offset equals the offset; link (4 bytes) equals the comment, and the
     comment's "(NAME)" is the previous header in the file, "(end of
     chain)" goes with 0; flags (1 byte) equals the comment, "1 (IMMEDIATE)"
     exactly when the heading says IMMEDIATE; nlen (1 byte) equals the
     comment and the name's length; name equals the quoted string and the
-    heading's NAME.  The code heading that follows sits at header + 10 +
+    heading's NAME.  The code heading that follows sits at header + 6 +
     nlen.  The names are exactly SPEC 6.2's 21.
   - LATEST (rule 10): the first line written exactly as
     "mov dword [LATEST], 0x0804NNNN (NAME header)" starts the chain walk:
@@ -466,7 +466,10 @@ def dictionary_field(lineno, data, comment, state, headers, order, ck):
             ck.fail(lineno, f"{name}: cannot read {want}: {rhs}")
             return None
         value, note = number(v.group(1)), v.group(2)
-        width = 8 if want == "link" else 1
+        width = 4 if want == "link" else 1
+        if value.bit_length() > 8 * width:
+            ck.fail(lineno, f"{name}: {want} {value:#x} exceeds {8 * width} bits")
+            return None
         stated = value.to_bytes(width, "little")
         if want == "link":
             prev = order[order.index(name) - 1] if order.index(name) else None
@@ -564,9 +567,10 @@ def main():
                             ck.fail(lineno, f"header {state['header']} has {state['field']} of 4 fields")
                         elif state:
                             hoff = headers[state["header"]][0]
-                            ck.expect(labels[name] == hoff + 10 + state["nlen"], lineno, "dict-field",
+                            end = hoff + 6 + state["nlen"]
+                            ck.expect(labels[name] == end, lineno, "dict-field",
                                       f"{name} at {labels[name]:#x}, header {state['header']} "
-                                      f"ends at {hoff + 10 + state['nlen']:#x}")
+                                      f"ends at {end:#x}")
                         state = None
                     out.append(f"{name}:")
             continue
@@ -619,6 +623,8 @@ def main():
             if kinds.get(r[0]) == "dict" and r[3].startswith("link"):
                 link_of[r[1]] = int.from_bytes(r[2], "little")
         while addr and addr in by_addr and by_addr[addr] not in seen:
+            if addr - BASE not in link_of:  # missing or rejected link field
+                break
             seen.append(by_addr[addr])
             addr = link_of[addr - BASE]
         ck.expect(addr == 0 and sorted(seen) == sorted(headers), latest_init[0], "chain",

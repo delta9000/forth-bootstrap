@@ -1,15 +1,16 @@
 # SEED-SPEC: the Forth seed for builder-hex0, `seed/000-seed.hex0`
 
-Specification of the seed, `seed/000-seed.hex0` (1,191 bytes when
-assembled). It was written before the seed, for an implementer who had
-seen no seed: it describes what the seed must do and every interface
-another file depends on, and nothing of how to do it. The seed was then
-written from it. `./check-all.sh` runs the checks of section 13 as steps
+Specification of the seed, `seed/000-seed.hex0` (1,020 bytes when
+assembled). The original specification preceded the implementation.
+This edition describes the interfaces the seed and its callers share,
+including the four-byte dictionary links of section 6.
+`./check-all.sh` runs the checks of section 13 as steps
 01 to 03, 09, 14 and 15.
 
-The seed is the first program of the route: one boot of builder-hex0
-from sources to live-bootstrap's tcc. `forth/CONTRACT.md` specifies the
-Forth files that are loaded on top of this seed, and the boot.
+The seed runs on builder-hex0 after its built-in hex0 assembler has
+read the seed source. It loads the compiler that builds the first tcc.
+`forth/CONTRACT.md` specifies the Forth files that are loaded on top of
+this seed, and the boot.
 
 An earlier seed, for x86-64, with its own library and specification, is
 at tag `experiments-2026-11-21`. This document mentions it only where it
@@ -23,7 +24,9 @@ Conventions:
   "Low half" and "high half" are those two 32-bit words. Cells are 64-bit
   although the processor is in 32-bit mode: the library and the compiler
   were written for 64-bit cells, on the x86-64 seed of tag
-  `experiments-2026-11-21`, and keep their text and their arithmetic.
+  `experiments-2026-11-21`, and keep their arithmetic. A stored i386
+  pointer fits in four bytes. On either Forth stack an address occupies
+  a full cell with a zero high half.
 - Paths are relative to the repository root. A file with a word's name
   in parentheses names the dependent that forces a detail.
 - `B2:<line>` cites builder-hex0's stage 2,
@@ -113,7 +116,7 @@ bytes, so that it ends below 0x08049000 (section 3).
 
 So on both kernels every byte from the end of the file to 0x0A048000
 reads as zero at entry. On builder-hex0 the break starts about 31.9 MiB
-below the image's end (at 0x080684A7 for this 1,191-byte file), inside
+below the image's end (at 0x080683FC for this 1,020-byte file), inside
 the dictionary space, and growing the break
 zeroes everything from the old break to the new (B2:1435-1441, P§2).
 Section 3.2 deals with that.
@@ -123,9 +126,10 @@ creates in the dictionary (`cc/030-cc-io.fth`: the input, source and
 output buffers, 4 MiB together). When the size was chosen, the compile
 of the first tcc on the x86-64 seed of tag `experiments-2026-11-21` left
 HERE 9.01 MiB above its load address (Appendix C), and this seed's
-compiled calls and returns are longer (section 8). On this seed and this
-tree the same compile ends with HERE 8.85 MiB above the initial HERE
-**[measured]** (`forth/CONTRACT.md`, section 9).
+compiled calls and returns are longer (section 8). At commit `712024a`,
+with eight-byte dictionary links, the i386 compile ended with HERE
+8.85 MiB above the initial HERE **[measured]** (`forth/CONTRACT.md`,
+section 9). The exact final address varies with the header layout.
 32 MiB costs nothing on Linux and about 18 ms of zeroing on builder-hex0
 (computed from P§2's 2.1 cycles per byte at 3792.8 MHz; the seed's own
 `brk` was not timed).
@@ -245,8 +249,9 @@ boundary between the seed and a dictionary word: on entry to a word, on
 return from one, and around the seed's calls to `key`, `token` and `find`.
 
 - With an empty data stack edx:eax holds nothing meaningful.
-- No register holds the sysvar page: the sysvars are reached by absolute
-  address.
+- No register is reserved for the sysvar page. A routine may load its
+  address as a temporary base. The outer loop does this after `find`
+  returns, so it never relies on a base surviving a word call.
 - What the seed may assume of code it reaches through a dictionary entry:
   esi and esp are as the stack effect says, edx:eax is the new TOS, and
   ebx, ecx, edi and ebp may have changed. What code calling a seed word
@@ -407,26 +412,38 @@ to do, and it needs nothing beyond section 7.1's definition of `>r`.
 
 ### 6.1 Header layout
 
-A header is, byte by byte:
+A header has six fixed bytes followed by the name. Both built-in
+words and definitions made by `:` MUST use this layout. Offsets and
+sizes are in bytes.
 
 | offset | size | field |
 |---|---|---|
-| 0 | 8 | link: a cell, the address of the previous header in the low half and 0 in the high half; the whole cell is 0 for the oldest |
-| 8 | 1 | flags: bit 0 (value 1) is IMMEDIATE; all other bits 0 |
-| 9 | 1 | nlen: length of the name, 0 to 255 |
-| 10 | nlen | the name's bytes, no terminator, no padding |
-| 10 + nlen | | the word's machine code |
+| 0 | 4 | link, the absolute address of the previous header in little-endian order, or zero for the oldest |
+| 4 | 1 | flags, bit 0 (value 1) is IMMEDIATE and all other bits are zero |
+| 5 | 1 | nlen, the length of the name, 0 to 255 |
+| 6 | nlen | the name's bytes, no terminator, no padding |
+| 6 + nlen | | the word's machine code |
 
-A word's execution token (xt) is the address of its code, header + 10 +
-nlen. There is no alignment and no code-field pointer.
+The execution token (xt) is the address of the first instruction,
+`header + 6 + nlen`. There is no alignment step or code-field pointer.
+For example, `swap` has a four-byte name, so its xt is ten bytes past
+its header.
 
-Depended on by: `forth/010-lib.fth` (`immediate` stores the byte 1 at
-header + 8; `found-immediate?` reads the flags byte of LAST_FOUND, bit
-0), and `forth/020-cc-arena.fth` (`fh-insert`, `fh-find`: nlen at +9, name
-at +10, xt = header + 10 + nlen, the link read with `@` as a cell, the
-chain ending at a link cell of 0). `fh-find` computes the xt of the
-seed's own 21 words by that formula, so the built-in words MUST have
-exactly this layout too, with their code directly after their name.
+Every address in the image fits in an i386 pointer. Storing just that
+pointer saves four bytes per header, 84 bytes for the seed's 21 words.
+LATEST and LAST_FOUND remain eight-byte cells. Reading a header with
+`@` also reads four bytes past its link. The high half includes the
+flags and name length, so even the oldest header can give a nonzero
+cell. `fh-index` in `forth/020-cc-arena.fth` MUST use only the low
+32 bits to follow a link or test for the end of the chain. It uses
+the library's `ptr@`, which reads a whole cell and masks it with
+4294967295. All eight bytes must be readable for that operation.
+
+In `forth/010-lib.fth`, `immediate` writes 1 at the address in LATEST
+plus 4. `found-immediate?` tests bit 0 at the address in LAST_FOUND
+plus 4. In `forth/020-cc-arena.fth`, `fh-insert` and `fh-find` read
+the length at +5 and the name at +6. The hash table's own links and
+header addresses still occupy a cell each.
 
 ### 6.2 The chain
 
@@ -495,9 +512,13 @@ in the same count (Appendix C):
 - no other divisor of 2^32 or more occurred, in that compile or in a
   tool's (Appendix C). The seed MUST still be right for them: a 64-bit
   divisor with a nonzero high half gives a quotient below 2^32, and a
-  shift-and-subtract loop over 64 bits is correct for every case. Which
-  algorithm is FREE. Appendix B has vectors for the cases no build
-  reaches.
+  32-step shift-and-subtract loop suffices. Start with the high half
+  of the dividend as the remainder. It is smaller than the divisor.
+  Bring in one bit of the low half per step. Before subtraction at
+  step k, the shifted remainder can be no larger than the prefix of
+  32+k dividend bits read so far. Even at step 32 it fits in 64 bits.
+  It is less than twice the divisor, so one subtraction suffices.
+  The algorithm is FREE. Appendix B has vectors for these cases.
 
 b = 0 is the caller's error and never occurs. A hardware divide fault is
 acceptable on Linux. On builder-hex0 it stops the machine, because
@@ -536,7 +557,9 @@ cell. Pushes 0 at end of file, and also if the read fails.
   next byte.
 - A 0 byte in the input is indistinguishable from end of file. No source
   contains one.
-- MUST NOT read descriptor 0.
+- On builder-hex0 the seed MUST NOT read descriptor 0, the boot stream.
+  Linux tests start with standard input open. If a caller closes it
+  before entry, Linux may assign 0 to the named file when it opens.
 
 ### 7.3 `token` ( -- c-addr u )
 
@@ -575,10 +598,11 @@ Other requirements:
 
 ### 7.4 `find` ( c-addr u -- xt | 0 )
 
-Looks up the u bytes at c-addr. Starts at the header LATEST holds at the
+The count u has a zero high half (section 4.2). Looks up the u bytes
+at c-addr. Starts at the header LATEST holds at the
 time of the call and follows links to 0. The first header whose nlen
 equals u and whose name bytes equal the given bytes is a hit: its address
-is stored in LAST_FOUND and its xt (header + 10 + nlen) is returned. With
+is stored in LAST_FOUND and its xt (header + 6 + nlen) is returned. With
 no hit the result is a cell of 0; LAST_FOUND is then not relied on, and
 whether `find` writes it on a miss is FREE.
 
@@ -621,10 +645,10 @@ and pushes r.
 `:` ( "name" -- ): reads one token with `token`'s semantics and creates a
 header for it at HERE:
 
-- link = the current LATEST as a cell, flags = 0, nlen = the token's
-  length, then the name's bytes;
+- link = the low four bytes of the current LATEST, flags = 0, nlen =
+  the token's length, then the name's bytes;
 - LATEST = the new header's address, at once;
-- HERE = header + 10 + nlen;
+- HERE = header + 6 + nlen;
 - STATE = 1.
 
 The data stack is unchanged. At end of input the token is empty and the
@@ -904,7 +928,8 @@ rules:
 6. **Routines and labels.** `;; ----- NAME @ 0xNNN` starts a routine at
    file offset NNN (uppercase hex, no load address added); `;; .name:`
    (lower-case letters and underscores) is a label local to the last
-   routine. The stated offset must be the offset of the next byte line.
+   routine. A branch from another routine names both parts, as in
+   `jmp star.consume`. The stated offset must be the offset of the next byte line.
    Any comment line that contains ` @ 0x`, starts with `;; ---`, or is
    only `;; .name` with or without the colon, and does not match a
    pattern fails, except lines starting `;; =====`. Routine names become assembler symbols: keep them plain
@@ -950,10 +975,10 @@ rules:
 11. **Dictionary headers.** `;; --- NAME @ 0xNNN --- header`, with
     `  IMMEDIATE` (two spaces) appended for an immediate word, then
     exactly four byte lines:
-    `link  = 0x0804NNNN (PREVNAME)` or `link  = 0 (end of chain)` (8
+    `link  = 0x0804NNNN (PREVNAME)` or `link  = 0 (end of chain)` (4
     bytes), `flags = 0` or `flags = 1 (IMMEDIATE)` (1 byte),
     `nlen  = N` (1 byte), `name  = "NAME"` (N bytes),
-    and then at once a routine heading at header offset + 10 + N.
+    and then at once a routine heading at header offset + 6 + N.
     PREVNAME is the header before this one in the file.
 12. **The convention.** Checked from the text, as far as text can show
     it: a `call` whose operand is a register, or is the routine whose
@@ -973,13 +998,13 @@ whitespace, except the two spaces before `IMMEDIATE`.
 **The file's bytes are frozen.** Its comments change only to keep a
 path or a cross-reference true: every comment is stripped before the
 bytes are read, so such an edit leaves the image as it is. `./check-all.sh` step 01
-rebuilds `seed-forth` and checks its size (1,191 bytes), its SHA-256
+rebuilds `seed-forth` and checks its size (1,020 bytes), its SHA-256
 against `tests/pins/seed.sha256`, the
 assemblers' agreement with the comments, and check 13, which shows that
 hex0-seed and the checker read the same bytes from the file; steps 14
 and 15 compare builder-hex0's assembly with the host's. The image this
 document describes is sha256
-`b5f70ffb4ae44a83558d271915e1e9d7ef0af33d57cd91fd3ea762959450652d`
+`ddf07eb82eee348275d10fdfe357e8709b260d3bfdc43301ecb284dc072c2171`
 (`sha256sum seed-forth` after `seed/build.sh`), which is how to confirm
 that an edit to a comment changed nothing.
 
@@ -994,9 +1019,9 @@ These need only the seed.
 
 | check | step | what it proves |
 |---|---|---|
-| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 1,191 bytes |
+| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 1,020 bytes |
 | `python3 tests/seed/asm-check.py` | 01 | section 12 |
-| `tests/seed/test.sh` | 02 | the cases below; all pass |
+| `tests/seed/test.sh` | 02 | the cases below and the arithmetic comparisons must all pass |
 | `tests/seed/test.sh --strace` | 03 | the same cases under `strace -f` (`tests/seed/strace-check.py`): the only calls are `brk`, `open`, `read`, `write` and `exit`; `open` once per case, twice in the two cases whose own Forth calls `open` through `syscall6` (the INPUT case and the failed `open`), and not at all with no argument; no `read` of descriptor 0; every `read` has count 1; no `brk` below the current break |
 | `tests/seed/boot-check.sh` | 14 | builder-hex0's built-in `hex0` assembles the same source in a boot, the result equals the host's `./seed-forth`, and it runs there |
 
@@ -1022,14 +1047,20 @@ and 1 for exit):
 - a defined word whose name starts with digits is a word;
 - every word of section 7.1, each on values with a nonzero high half;
 - Appendix B's vectors for `*` and `/`;
-- `token` and `find`: a found word's xt runs; a miss is 0; the newest
-  definition wins; a word is findable inside its own definition; an
-  empty name;
+- A word found by `token find` runs. The newest definition wins, a
+  definition can find itself and a miss gives a whole cell of zero.
+  For `swap`, the xt must equal the header in LAST_FOUND plus 10.
 - `key` returns the byte right after the token that called it, and 0 at
   the end;
-- `:` at the end of the file makes a header with an empty name;
-- `;` lays `C2 04 00` and a compiled word lays `6A 00 E8`: read back
-  with `c@` from a definition's body;
+- `:` at the end of the file makes a six-byte header with an empty
+  name. HERE and the xt are both six bytes past its start.
+- A new header links to its predecessor through its first four bytes.
+  Its flags byte is zero. The header of `;` has flags 1.
+- `;` lays `C2 04 00` and a compiled call starts with `6A 00 E8`.
+  In `: nop ; : w nop ;` the call reaches back 17 bytes from its end,
+  across the seven-byte call, the seven-byte header of `w` and the
+  three-byte return of `nop`. A recursive call at the start of a body
+  reaches back seven bytes.
 - the five traces of section 5.2, written as tests: `execute`, `r@`, a
   `branch`, a `0branch` both ways, and a definition ending in a jump to
   `>r`;
@@ -1071,6 +1102,13 @@ and the script require it. `tests/seed/test.sh` compares each case's
 whole output, so this holds wherever a case's expected output is not
 empty; the cases that expect no output are not yet covered.
 
+Step 02 also runs `tests/seed/arithmetic.py`. It compares all eight
+bytes of each result with Python integers, once interpreted and once
+compiled. The program writes the bytes of a stored cell directly so
+a faulty division cannot also change how the answer is displayed.
+The inputs cover each divisor width, numbers adjoining exact multiples,
+wide products and decimal wraparound. Step 03 traces the 76 file cases.
+
 ### 13.2 With the host files
 
 These need the files `forth/CONTRACT.md` specifies. They are the strong
@@ -1082,12 +1120,12 @@ checks: the first compares 975,624 bytes of compiler output.
 | the same fifteen runs under `strace` (`tests/tinycc/seed-syscall-check.py`): only `brk`, `open`, `read`, `write`, `close` and `exit`; the break never lowered; the output file written after everything else was read | 09 | the host side keeps to builder-hex0's calls |
 | `tests/tinycc/one-boot-check.sh`: a disk with only stage 1 preassembled | 15 | the seed, assembled by the built-in `hex0`, builds kaem, the tools and the first tcc on builder-hex0, and the boot reaches live-bootstrap's published hashes. The boot also exports `/seed-forth`, which must equal the host's `./seed-forth` byte for byte |
 
-The pins are fixed values. They were first produced by the x86-64 seed
-of tag `experiments-2026-11-21` compiling the same sources, and this
-seed reproduced them; nothing in the branch builds them a second way
-now. What stands behind the first tcc's pin is downstream of it: from
-that tcc, live-bootstrap's own step reaches the `tcc` live-bootstrap
-publishes (steps 10 and 15).
+The pins are fixed values. The x86-64 seed of tag
+`experiments-2026-11-21` first produced them by compiling the same
+sources. The i386 seed with eight-byte links reproduced them
+(Appendix C). Changes to header sizes move code in the Forth
+dictionary. They MUST leave all fifteen outputs unchanged. Steps 10
+and 15 use the first tcc to build the `tcc` live-bootstrap publishes.
 
 kaem needs three process calls the tools do not. They are in a file of
 their own, `tinycc/m2libc-kaem.c`, which only kaem's command lists
@@ -1098,10 +1136,9 @@ without it. kaem has its own pin, `tinycc/kaem`.
 
 The seed's bytes are frozen. If they ever change:
 
-- `check-all.sh` step 01 tests the size, 1,191 bytes; `README.md`,
+- `check-all.sh` step 01 tests the size, 1,020 bytes; `README.md`,
   `CLAUDE.md`, `seed/README.md` and `tinycc/README.md` state it, and
-  `CLAUDE.md`, `tinycc/README.md` and `forth/CONTRACT.md`, section 9,
-  the sha256 `b5f70ffb…`.
+  `CLAUDE.md` and `tinycc/README.md` state the sha256 `ddf07eb8…`.
 - Step 01 checks `tests/pins/seed.sha256` against the assembled file.
   Review any change to this pin alongside the new instructions and
   update section 12. Steps 14 and 15 compare the two assemblies with
@@ -1116,10 +1153,8 @@ The seed's bytes are frozen. If they ever change:
 A seed can be wrong in each of these and still pass everything above, so
 each has to be right by reading the code against this document:
 
-- `/` with a divisor of 2^32 or more that is not 2^32 or 2^63, outside
-  Appendix B's vectors. No build makes one.
-- `*` with both operands at or above 2^32, outside Appendix B's vectors.
-  No build makes one.
+- every input pair for `/` and `*`. Even the expanded arithmetic tests
+  sample only a fraction of them. Section 7.1 gives the general argument.
 - the comparison before the second `brk`. On Linux the break is never
   below the image's end, so the raising call is made only on
   builder-hex0, and the comparison's false branch only on Linux. A seed
@@ -1131,9 +1166,10 @@ each has to be right by reading the code against this document:
   measured to preserve ebx to ebp across `read` (P§1), and Linux
   preserves them, so a seed that relies on that passes. (The seed's
   `brk` and `open` are made at entry, before esi holds anything.)
-- the high half of INPUT, ARGV, LATEST, HERE and LAST_FOUND being 0, and
-  the `push 0` being 0 and not some other value, beyond what the first
-  tcc's bytes happen to depend on.
+- the high halves of all six sysvars staying zero after every change.
+  The seed tests sample INPUT, ARGV, LATEST and HERE directly and
+  compare LAST_FOUND with a known xt. They also exercise returns but
+  do not inspect every high half pushed for a call.
 - `syscall6` for `fork` and `execve`. Forth runs neither; kaem does,
   through C.
 - interrupts. None was seen delivered on builder-hex0 in the probe's
@@ -1164,7 +1200,7 @@ used to map the x86-64 seed's interface onto this one; that table is in
 | return stack | esp, 8-byte return cells made by `push 0` and `ret 4` (5) |
 | sysvar base register | none |
 | sysvars | STATE +0, LATEST +8, HERE +16, LAST_FOUND +24, INPUT +32, ARGV +40 (3.3) |
-| header | link 8, flags 1, nlen 1, name, code (6.1) |
+| header | absolute link 4 bytes, flags 1, nlen 1, name, code at +6 + nlen (6.1) |
 | `find` and LAST_FOUND | 7.4 |
 | `'` | `token find`: the xt, a cell with a zero high half |
 | `execute` | `>r ;`, a `ret 4` into the xt (5.2) |
@@ -1241,18 +1277,9 @@ seed the text exits 0, and with one expectation made wrong it exits 1
 
 ## Appendix C. Measurements
 
-Two kinds. The count of the 21 words at the start and the two
-paragraphs at the end (independence of paths and addresses, the
-assemblers) were taken on this tree. The paragraphs between them, from
-"The first tcc built as pinned" to "HERE", were measured before the
-seed existed, to size it and to find out what its `*` and `/` have to
-handle: on the host, with the x86-64 seed and library of tag
-`experiments-2026-11-21` and the i386 back end loaded over that tree's
-compiler, in a scratch copy at commit 47d0d5b. The compiler's files
-have been folded and renamed since, so those numbers describe that
-tree, and none of them has been repeated on this seed. HERE and the
-system calls were measured again on this seed and this tree:
-`forth/CONTRACT.md`, section 9.
+The word counts below use the current files. The build measurements
+come from earlier revisions. The i386 measurements in section 9 of
+`forth/CONTRACT.md` also predate the four-byte links.
 
 **Uses of the 21 words** **[measured]** on this tree: tokens equal to
 the name, outside `\` comments (a `( )` comment is not skipped, so a
@@ -1270,7 +1297,7 @@ word, which is built on the seed's.
 | `swap` | 37 | 29 | 217 |
 | `>r` | 15 | 11 | 175 |
 | `r>` | 16 | 13 | 189 |
-| `@` | 25 | 41 | 1188 |
+| `@` | 25 | 40 | 1188 |
 | `!` | 19 | 37 | 628 |
 | `c@` | 14 | 7 | 50 |
 | `c!` | 6 | 3 | 16 |
@@ -1284,10 +1311,13 @@ word, which is built on the seed's.
 | `find` | 2 | 1 | 0 |
 | `syscall6` | 6 | 0 | 0 |
 | `state` | 11 | 4 | 0 |
-| `:` | 102 | 96 | 584 |
-| `;` | 99 | 92 | 633 |
+| `:` | 103 | 96 | 584 |
+| `;` | 100 | 92 | 633 |
 
-The next three paragraphs are the tag's tree.
+The next three measurements guided the design of the i386 seed. They
+used the x86-64 seed and library of the route at tag
+`experiments-2026-11-21` with the i386 back end, in a scratch copy at
+commit `47d0d5b`.
 
 **The first tcc built as pinned** there: `92d11438…`, 975,624 bytes, in
 0.46 s.
@@ -1320,9 +1350,9 @@ MiB above 0x400000, that seed's load address, of which the megabyte buffers are 
 The arena held 1,247,376 bytes, the preprocessed source 1,762,051, the
 output 975,624.
 
-**The compiler's output does not depend on paths or dictionary
-addresses** **[measured]** on this tree, with this seed. Each of these
-gave the pinned bytes of `tests/pins/tinycc.sha256`:
+**Changes of path and dictionary address** **[measured]** with the
+i386 seed using eight-byte links, recorded in `d8e8fee`. The following
+runs reproduced the pins in `tests/pins/tinycc.sha256`.
 
 - the first tcc with its sources copied to another directory and named
   by absolute paths;
@@ -1335,8 +1365,9 @@ gave the pinned bytes of `tests/pins/tinycc.sha256`:
 The boot is the first two again: it gives the seed other paths than the
 host does, and step 15 compares the results with the same pins.
 
-**Assemblers** **[measured]** on this tree. GNU as 2.47 and llvm-mc
-23.1.5 in 32-bit mode write the same bytes for every instruction line of
+**Assemblers** **[measured]** with the eight-byte links, recorded in
+`ffce1ff`. GNU as 2.47 and llvm-mc 23.1.5 in 32-bit mode wrote the
+same bytes for every instruction line of
 `seed/000-seed.hex0` (`tests/seed/asm-check.py`: 343 instructions, 840
 bytes) and of the two files of `forth/` (`tests/forth/asm-check.py`),
 including operands that are assembler constants (`mov eax, [HERE]`).

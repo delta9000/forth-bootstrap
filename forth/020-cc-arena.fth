@@ -15,7 +15,7 @@
 \
 \ Depends on forth/010-lib.fth: constant, variable, create, allot, s,,
 \ char, [lit], if,/then,, begin,/until,, swap, dup, over, nip, drop, >r, r>,
-\ +, -, /, *, >, !, @, c!, c,, write, die, native!, brk-alloc.
+\ +, -, /, *, >, !, @, ptr@, c!, c,, write, die, native!, brk-alloc.
 
 \ ----- The compiler's arithmetic in machine code -----
 \ 010-lib.fth builds - from nand and +, and the sign test 0< from the
@@ -338,7 +338,7 @@ dup fh-buckets !  32768 + fh-pool !
   repeat, 2drop
   r> 4095 and ;
 : fh-insert  ( header -- )
-  dup 10 + over 9 + c@ fh-hash 8 * fh-buckets @ +
+  dup 6 + over 5 + c@ fh-hash 8 * fh-buckets @ +
   fh-pool @ fh-pos @ +
   over @ over !
   rot over 8 + !
@@ -346,17 +346,17 @@ dup fh-buckets !  32768 + fh-pool !
   16 fh-pos +! ;
 : fh-index  ( header -- )  \ every header newer than fh-latest, oldest first
   dup fh-latest @ = over 0= or if, drop exit, then,
-  dup @ fh-index fh-insert ;
+  dup ptr@ fh-index fh-insert ;
 : fh-find  ( c-addr u -- xt | 0 )
   fh-u ! fh-a !
   latest @ fh-latest @ <> if, latest @ fh-index  latest @ fh-latest ! then,
   fh-a @ fh-u @ fh-hash 8 * fh-buckets @ + @
   begin, dup while,
     dup 8 + @
-    dup 9 + c@ fh-u @ = if,
-      dup 10 + fh-a @ fh-u @ bytes-eq if,
+    dup 5 + c@ fh-u @ = if,
+      dup 6 + fh-a @ fh-u @ bytes-eq if,
         nip dup latest 16 + !                          \ LAST_FOUND
-        10 + fh-u @ + exit,
+        6 + fh-u @ + exit,
       then,
     then,
     drop @

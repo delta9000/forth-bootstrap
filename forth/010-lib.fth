@@ -179,10 +179,10 @@
 \ dict entry.  An immediate word executes at compile time even when STATE=1
 \ (inside : ... ;).  Mirrors the manual `01` flags byte on `;` in 000-seed.hex0.
 \
-\ Layout reminder: a dict entry is  link(8) flags(1) name-len(1) name(N) body.
+\ Layout reminder: a dict entry is  link(4) flags(1) name-len(1) name(N) body.
 \ The library defines latest as state 8 +. The cell there points to
-\ the newest header. Its flags byte follows the eight-byte link.
-: immediate  latest @ 8 + 1 swap c! ;
+\ the newest header. Its flags byte follows the four-byte link.
+: immediate  latest @ 4 + 1 swap c! ;
 
 \ ===== the push body: constant (and create / variable, further below) =====
 \ constant is defined early so branch-xt/0branch-xt can use it: the
@@ -503,8 +503,8 @@ immediate
 
 \ found-immediate? ( -- f )  the IMMEDIATE bit of the entry find just hit.
 \ find leaves that entry in the sysvar cell after HERE's (LAST_FOUND); its
-\ flags byte is at entry + 8.
-: found-immediate?  latest 16 + @ 8 + c@ 1 and ;
+\ flags byte is at entry + 4.
+: found-immediate?  latest 16 + @ 4 + c@ 1 and ;
 
 \ interpret ( -- )  The loop.  execute stays in this word's own body: a word
 \ run from a helper that returned would find the helper's return address
@@ -704,10 +704,13 @@ immediate
 : input  state 32 + ;
 : argv   state 40 + ;
 
-\ arg ( i -- zaddr | 0 )  the i-th argument, NUL-terminated; 0 after the
-\ last.  The kernel's pointers are 4 bytes each, so the cell read at slot i
-\ holds slot i+1 in its high half, which the mask removes.
-: arg  4 * argv @ + @ 4294967295 and ;
+\ ptr@ ( a -- addr )  An i386 pointer occupies the low four bytes of
+\ the cell read by @.  Use only where all eight bytes are readable,
+\ as in the argument block and the dictionary headers walked by fh-index.
+: ptr@  @ 4294967295 and ;
+
+\ arg ( i -- zaddr | 0 )  The i-th argument, or 0 at the terminating slot.
+: arg  4 * argv @ + ptr@ ;
 
 \ zlen ( zaddr -- u )  length of a NUL-terminated string.
 : zlen  dup begin, dup c@ while, 1+ repeat, swap - ;

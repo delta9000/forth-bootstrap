@@ -7,7 +7,7 @@ that other people built by a different path.
 The host puts one executable on the initial disk, the 512-byte boot
 sector of live-bootstrap's builder-hex0. It assembles the kernel's second
 stage from hex0. The kernel's built-in assembler then reads two more
-hex0 sources, a 1,191-byte i386 Forth (`seed/000-seed.hex0`) and
+hex0 sources, a 1,020-byte i386 Forth (`seed/000-seed.hex0`) and
 stage0-posix's kaem-optional-seed. A C compiler written in that Forth
 compiles kaem, eleven small tools, and
 TinyCC 0.9.26 (janneke's bootstrappable fork, the source live-bootstrap's
@@ -21,7 +21,7 @@ them through M2-Planet and MesCC. This route uses neither compiler.
 
 ```
 builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
- ├─ hex0  seed/000-seed.hex0       ->  /seed-forth          (1,191 bytes)
+ ├─ hex0  seed/000-seed.hex0       ->  /seed-forth          (1,020 bytes)
  ├─ hex0  kaem-minimal.hex0        ->  /kaem-optional-seed
  └─ seed-forth
      └─ Forth library (forth/010-lib.fth, 020-cc-arena.fth)
@@ -33,12 +33,18 @@ builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
                     tcc-boot1, tcc     (live-bootstrap's published digests)
 ```
 
+The [seed](seed/README.md#what-fits-in-one-kib) fits in one KiB,
+including its ELF headers. It has 21 words and computes on 64-bit
+cells. The 512-byte boot sector, kernel, command runner, Forth library
+and compiler are separate inputs.
+
 Why it is built this way:
 
 - What has to be trusted should be small enough to read.  To reach that
-  tcc, what only this route reads is 8,264 lines: 6,752 of its own (the
-  seed, the Forth library, the compiler, the C shims under the two C
-  libraries, the jobs and scripts) and 1,512 of Mes libc, kaem and
+  tcc, the count at `591b2df` was 8,264 lines exclusive to this route,
+  6,752 of its own (the seed, the Forth library, the compiler, the
+  C shims under the two C libraries, the jobs and scripts) and 1,512
+  of Mes libc, kaem and
   M2libc that MesCC's path does not compile.  What only the stage0-posix,
   M2-Planet, Mes and MesCC path to the same compiler reads is 42,057.
   Both counts leave out comments and blank lines, and the inputs the two
@@ -125,7 +131,7 @@ builds makes the pinned `tcc-boot0` every time, and steps 10 and 15 check
 that.  The ones to start with:
 
 ```sh
-seed/build.sh                       # seed-forth, 1,191 bytes
+seed/build.sh                       # seed-forth, 1,020 bytes
 tinycc/build-first-tcc.sh           # the seed builds the tools and the first tcc on the host
 tests/tinycc/junction-check.sh           # live-bootstrap's step from that tcc, in a sandbox
 tests/tinycc/one-boot-check.sh      # the route: one boot of builder-hex0 from sources
