@@ -41,6 +41,7 @@ its own.
 From the repository root:
 
     seed/build.sh
+    sha256sum -c tests/pins/seed.sha256
     python3 tests/seed/asm-check.py
     tests/seed/test.sh
 

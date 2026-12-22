@@ -972,9 +972,9 @@ whitespace, except the two spaces before `IMMEDIATE`.
 
 **The file's bytes are frozen.** Its comments change only to keep a
 path or a cross-reference true: every comment is stripped before the
-bytes are read, so such an edit leaves the image as it is. No check
-holds the bytes to a pinned hash. `./check-all.sh` step 01 rebuilds
-`seed-forth` from the file and then tests its size (1,191 bytes), the
+bytes are read, so such an edit leaves the image as it is. `./check-all.sh` step 01
+rebuilds `seed-forth` and checks its size (1,191 bytes), its SHA-256
+against `tests/pins/seed.sha256`, the
 assemblers' agreement with the comments, and check 13, which shows that
 hex0-seed and the checker read the same bytes from the file; steps 14
 and 15 compare builder-hex0's assembly with the host's. The image this
@@ -1080,7 +1080,7 @@ checks: the first compares 975,624 bytes of compiler output.
 |---|---|---|
 | `tests/tinycc/seed-check.sh`: the seed, the library and the compiler build kaem, the stock `ungz` and `untar`, the eleven tools and the first tcc (`tinycc/build-tools.sh`, `tinycc/build-first-tcc.sh`), and all fifteen equal `tests/pins/tinycc.sha256`; the first tcc is `build-out/tinycc/tcc-first`, sha256 `92d1143823045f9324c2d4b34c64dfc11bc994c958b92bfbd80a99de371e4d2d` | 09 | every error of the seed that reaches the compiler's output, over fifteen programs |
 | the same fifteen runs under `strace` (`tests/tinycc/seed-syscall-check.py`): only `brk`, `open`, `read`, `write`, `close` and `exit`; the break never lowered; the output file written after everything else was read | 09 | the host side keeps to builder-hex0's calls |
-| `tests/tinycc/one-boot-check.sh`: a disk with no program on it | 15 | the seed, assembled by the built-in `hex0`, builds kaem, the tools and the first tcc on builder-hex0, and the boot reaches live-bootstrap's published hashes. The boot also exports `/seed-forth`, which must equal the host's `./seed-forth` byte for byte |
+| `tests/tinycc/one-boot-check.sh`: a disk with only stage 1 preassembled | 15 | the seed, assembled by the built-in `hex0`, builds kaem, the tools and the first tcc on builder-hex0, and the boot reaches live-bootstrap's published hashes. The boot also exports `/seed-forth`, which must equal the host's `./seed-forth` byte for byte |
 
 The pins are fixed values. They were first produced by the x86-64 seed
 of tag `experiments-2026-11-21` compiling the same sources, and this
@@ -1102,10 +1102,10 @@ The seed's bytes are frozen. If they ever change:
   `CLAUDE.md`, `seed/README.md` and `tinycc/README.md` state it, and
   `CLAUDE.md`, `tinycc/README.md` and `forth/CONTRACT.md`, section 9,
   the sha256 `b5f70ffb…`.
-- No file under `tests/pins/` holds the seed's hash, and no check
-  compares it: the boot compares the two assemblies of the seed with
-  each other (steps 14 and 15), which a change to the source moves
-  together. The hash is in section 12.
+- Step 01 checks `tests/pins/seed.sha256` against the assembled file.
+  Review any change to this pin alongside the new instructions and
+  update section 12. Steps 14 and 15 compare the two assemblies with
+  each other. A change to their common source can move both together.
 - No pin of `tests/pins/tinycc.sha256` depends on the seed's bytes; all
   depend on its behaviour.
 - The book, a separate project, quotes `seed/000-seed.hex0`,
