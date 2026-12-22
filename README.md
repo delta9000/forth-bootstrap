@@ -104,8 +104,11 @@ with `bash`, coreutils and `python3`.  The boots need
 `as` and `objcopy`, `strace`, `bwrap` and `gcc -m32`, and skip what they
 cannot run.
 
+Start at the root of this checkout. If you came from the book, use its
+`forth-bootstrap/` submodule so the chapters and the compiler have the
+same revision.
+
 ```sh
-git clone https://github.com/delta9000/forth-bootstrap.git && cd forth-bootstrap
 git submodule update --init --recursive
 python3 tools/fetch-archives.py    # four archives, 2.2 MB, sha256-pinned
 ./check-all.sh                     # fourteen checks, about two minutes
