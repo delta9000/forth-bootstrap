@@ -102,7 +102,7 @@
   dup [lit] 4 > if, drop [lit] 4 then, ;
 
 \ cc-integer-suffix ( addr len -- flag )  The one integer-suffix parser,
-\ shared by literal typing below and the constant evaluator (125).  The
+\ shared by literal typing below and the constant evaluator (100).  The
 \ text addr len starts at the suffix's first letter; flag is true only if
 \ all of it is one C suffix: an optional U on either side of an optional
 \ l, L, ll or LL (C90 6.1.3.2 plus long long).  So 1LLL, 1lL, 1LUL and

@@ -4,18 +4,20 @@ forth-bootstrap builds a C compiler from hex0 source alone, with as little
 hand-written code as it can manage, and checks the result against binaries
 that other people built by a different path.
 
-builder-hex0, live-bootstrap's kernel, boots a disk that holds no program,
-only sources.  Its built-in hex0 assembler assembles a 1,191-byte Forth
-(`seed/000-seed.hex0`) and stage0-posix's kaem-optional-seed.  A C
-compiler written in that Forth compiles kaem, eleven small tools, and
+The host puts one executable on the initial disk, the 512-byte boot
+sector of live-bootstrap's builder-hex0. It assembles the kernel's second
+stage from hex0. The kernel's built-in assembler then reads two more
+hex0 sources, a 1,191-byte i386 Forth (`seed/000-seed.hex0`) and
+stage0-posix's kaem-optional-seed. A C compiler written in that Forth
+compiles kaem, eleven small tools, and
 TinyCC 0.9.26 (janneke's bootstrappable fork, the source live-bootstrap's
 own `tcc-0.9.26` step builds) together with GNU Mes's C library.  That tcc
 takes the place of the copy MesCC would build, and live-bootstrap's step
-runs on from there, in the same boot.  From `tcc-boot1` on, every binary
-the step produces is byte-identical to the one live-bootstrap publishes:
-`/usr/bin/tcc` is `b9dce87d...`, and `libc.a`, `libgetopt.a`, the crt
-files and `libtcc1.a` match too.  live-bootstrap reaches those binaries
-through M2-Planet and GNU Mes; this route uses neither.
+runs on from there, in the same boot.  The first two compilers,
+`tcc-mes` and `tcc-boot0`, have this route's own hashes. The other
+eight files in live-bootstrap's published comparison match, including
+`tcc-boot1` and `/usr/bin/tcc` (`b9dce87d…`). Live-bootstrap reaches
+them through M2-Planet and MesCC. This route uses neither compiler.
 
 ```
 builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
@@ -41,10 +43,10 @@ Why it is built this way:
   Both counts leave out comments and blank lines, and the inputs the two
   routes share (tcc, the rest of Mes libc, M2libc, stage0's tool sources,
   kaem, builder-hex0).
-- A match is evidence; a build that only works is not.  Two paths that
-  share no compiler, written by different people in different languages,
-  produce the same `tcc`.  A compromised compiler on either path would have
-  to be reproduced exactly on the other to go unnoticed.
+- Agreement checks the bytes of particular outputs under fixed build
+  conditions. The two paths share source, scripts and a target. They
+  can agree on the same defect. See [the comparison](tinycc/README.md#the-junction-on-the-host)
+  for the files and the limits of the evidence.
 - Existing, small, published components are used where they exist:
   builder-hex0 as the kernel, Mes's and stage0's C libraries as sources,
   live-bootstrap's own step scripts.  Each one this route does not rewrite
@@ -86,8 +88,13 @@ Each directory has a README that says where to start.
 | `tools/` | `fetch-archives.py` |
 | `vendor/` | stage0-posix and mescc-tools, as submodules |
 
-The literate book that teaches the seed, the library and the compiler is a
-separate project, forth-bootstrap-book.
+The [literate book](https://github.com/delta9000/forth-bootstrap-book)
+carries its own source pin. To check an edit to this tree, run
+`FORTH_BOOTSTRAP=/absolute/path/to/forth-bootstrap ./check.sh` in the
+matching book checkout. The published listings must reconstruct the
+seed, library, load list, compiler layers and the jobs and drivers
+used in the book byte for byte. See `seed/SPEC.md` and `forth/CONTRACT.md`
+for the interfaces a replacement must preserve.
 
 ## Running it
 
@@ -124,7 +131,7 @@ The last prints, after a boot of 25 s (QEMU with KVM, `-smp 1`):
 
 ```
 one-boot-check: OK, 33 files; live-bootstrap's published tcc-0.9.26 reached on builder-hex0
-  in one boot, from sources: no program on the disk
+  in one boot from sources with only stage 1 preassembled
 ```
 
 ## Reading order
@@ -142,8 +149,7 @@ one-boot-check: OK, 33 files; live-bootstrap's published tcc-0.9.26 reached on b
 ## Experiments
 
 This repository used to hold several routes at once, and the compiler had
-a mode for each.  They were verified together one last time and then
-removed from `main`, which keeps only the route above.  They are at tag
+a mode for each.  They are preserved at tag
 `experiments-2026-11-21` (branch `experiments/all-routes`):
 
 - an x86-64 seed (930 bytes) with its own library, and an x86-64 back end;

@@ -180,9 +180,8 @@
 \ (inside : ... ;).  Mirrors the manual `01` flags byte on `;` in 000-seed.hex0.
 \
 \ Layout reminder: a dict entry is  link(8) flags(1) name-len(1) name(N) body.
-\ `latest` is a seed primitive — it pushes the address of the LATEST sysvar
-\ cell; `latest @` fetches the current dict tail pointer; `+ 8` is the
-\ flags-byte address.
+\ The library defines latest as state 8 +. The cell there points to
+\ the newest header. Its flags byte follows the eight-byte link.
 : immediate  latest @ 8 + 1 swap c! ;
 
 \ ===== the push body: constant (and create / variable, further below) =====

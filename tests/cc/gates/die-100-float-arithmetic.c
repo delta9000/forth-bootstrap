@@ -1,5 +1,5 @@
-/* Error 100: a double is carried as 8 bytes and there is no arithmetic
-   on it. */
+/* Error 100: the dot in 1.5 is parsed as field access on a number.
+   Compilation stops before the addition. */
 int
 main (int argc, char **argv)
 {

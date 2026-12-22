@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/tinycc/one-boot-check.sh -- from two hex0 sources to
-# live-bootstrap's tcc-0.9.26 on builder-hex0, in one QEMU boot, with no
-# program on the disk.
+# live-bootstrap's tcc-0.9.26 on builder-hex0, in one QEMU boot, with only
+# stage 1 preassembled.
 #
 #     tests/tinycc/one-boot-check.sh        (./check-all.sh step 15)
 #     tests/tinycc/one-boot-check.sh --probe    exit 0 when this can run here
@@ -44,8 +44,8 @@
 # (python3) of live-bootstrap's tree, which the seed-built tools of
 # tinycc/build-tools.sh unpacked; checks and unpacks builder-hex0's archive
 # with those tools; runs hex0-seed for stage 1 and for the reference seed;
-# writes the disk; starts QEMU; reads the drive and compares hashes.  It
-# builds nothing that goes on the disk.
+# writes the disk; starts QEMU; reads the drive and compares hashes. Stage 1
+# is its only assembled contribution to the disk.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -159,4 +159,4 @@ check /usr/bin/hex0-export "$(pin tinycc/first/usr/bin/hex0-export)" "pin "
 [ "$checked" = "$(wc -l < "$OUT/export.list")" ] || fail "$checked files compared, $(wc -l < "$OUT/export.list") exported"
 [ "$bad" = 0 ] || fail "$bad file(s) differ (log: $OUT/boot.log)"
 echo "one-boot-check: OK, $checked files; live-bootstrap's published tcc-0.9.26 reached on builder-hex0"
-echo "  in one boot, from sources: no program on the disk"
+echo "  in one boot from sources with only stage 1 preassembled"

@@ -25,12 +25,17 @@ The compiler reads the C files a job names, preprocesses them, and writes
 one static i386 ELF directly: no object files, assembler or linker.  The
 drivers are in `tinycc/` (`tool-compile.fth`, `tcc-compile.fth`).
 
-What it compiles is the C that tcc 0.9.26, Mes libc, M2libc, kaem and
-stage0's tools are written in.  What it does not have, it refuses with an
-error code (`cc: line N: error C`, and C is the exit status):
-floating-point arithmetic (a float or double is carried as its 8-byte bit
-pattern; error 100), 64-bit division (131), bitfields (58), a struct
-passed or returned by value (212), `__LINE__` and `__FILE__` (93).
+The compiler targets the pinned sources of tcc 0.9.26, Mes libc,
+M2libc, kaem and stage0's tools. The refusal fixtures check particular
+inputs, including 64-bit division (131), bitfields (58), a struct passed
+by value (212) and an undeclared `__LINE__` (93). A failure through
+`cc-die` prints `cc: line N: error C` on stderr and exits with status C.
+
+Floating types carry eight bytes of bits. Floating-point arithmetic
+is outside the compiler's contract and can pass without a diagnostic.
+In `tests/cc/gates/die-100-float-arithmetic.c`, the dot in `1.5` reaches
+`cc-parse-postfix-field` without a struct descriptor. That produces
+error 100 before the expression `d + d` is reached.
 
 Values are 64 bits wide in the compiler and in the code it emits, so
 `long long` costs nothing extra.  A value is held in a pair of 32-bit
@@ -41,8 +46,7 @@ registers, and the encoders in 090 are named for the pairs they work on:
 ## Known accepts
 
 The compiler's input is fixed: tcc, Mes libc, M2libc, kaem and the tools,
-all valid C and all pinned by hash.  It therefore refuses what it cannot
-compile and does not check that its input is C.  These thirteen programs
+all valid C and all pinned by hash.  It does not validate arbitrary C.  These thirteen programs
 are not C (gcc `-m32` rejects each), and the compiler writes a program
 for every one without a message.  No refusal is added for them: none can
 occur in the pinned sources, and each would be code to read that the

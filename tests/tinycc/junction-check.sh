@@ -6,19 +6,17 @@
 #     tests/tinycc/junction-check.sh FIRST_TCC  any other first compiler
 #     tests/tinycc/junction-check.sh --probe    exit 0 when this can run here
 #
-# What it proves.  A first compiler built by seed Forth alone
-# (tinycc/build-first-tcc.sh; no MesCC, Mes, M2-Planet or host
-# compiler involved) takes the place of live-bootstrap's MesCC-built
+# The comparison. A first compiler built by seed Forth
+# (tinycc/build-first-tcc.sh, using Mes libc sources) takes the place of live-bootstrap's MesCC-built
 # tcc-mes, and live-bootstrap's own steps/tcc-0.9.26/pass1.kaem, run from
 # there with its commands, flags, -g, working directories and absolute
 # paths, and with mes-0.28's libc source, ends at the files live-bootstrap
 # publishes in steps/tcc-0.9.26/tcc-0.9.26.x86.checksums: /usr/bin/tcc
 # b9dce87d..., libc.a, libgetopt.a, crt1.o, crti.o, crtn.o and libtcc1.a.
-# That is a diverse double-compile: two unrelated first compilers (MesCC
-# and the Forth compiler) reach the same bytes through the same script, so
-# the published tcc does not depend on which of them was trusted.
+# The reference is a published list of checksums. This script never runs
+# MesCC. A match leaves defects common to the two routes undetected.
 #
-# What it does not prove.  Every program runs on the host's Linux kernel
+# Limits.  Every program runs on the host's Linux kernel
 # through its 32-bit (IA32) support, not on builder-hex0, and the host's
 # bash stands in for kaem; tests/tinycc/one-boot-check.sh is the run
 # on builder-hex0.  The other programs the kaem text calls (stage0's catm,

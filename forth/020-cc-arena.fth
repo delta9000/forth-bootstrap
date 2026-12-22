@@ -405,7 +405,7 @@ create cc-die-end    nl c,                            \ "\n"         1 byte
 \ cc-die ( code -- )  Every compiler failure ends here: write
 \ "cc: line N: error CODE" to stderr and exit with status CODE.  N is the
 \ reader's line in the preprocessed source, where #include'd files are
-\ already spliced in (Appendix G).
+\ already spliced in. See the die fixtures in tests/cc/gates/.
 : cc-die
   cc-die-where 9 cc-err-write
   cc-src-line @ cc-err-dec

@@ -2,7 +2,7 @@
 # check-coverage.sh -- which of the Forth C compiler's error codes a die gate
 # tests.
 #
-# A compiler failure ends in cc-die (cc/020-cc-arena.fth), which prints
+# A compiler failure ends in cc-die (forth/020-cc-arena.fth), which prints
 # "cc: line N: error C" and exits with C, or in the library's `die` with a
 # message of its own.  This script finds every code C that the compiler's
 # files (the ones forth/layers.fth includes) can die with, and puts

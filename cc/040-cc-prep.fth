@@ -1618,16 +1618,6 @@ create cc-prep-name-error    s, error
 ' cc-prep-handle-directive is cc-prep-handle-directive-fwd
 
 \ ===========================================================================
-\ Built-in macros
-\ ===========================================================================
-\ What the dropped system headers would have defined and the subset's
-\ programs use: <stdio.h>'s NULL, EOF, stdin/stdout/stderr (file
-\ descriptors, see Appendix F), <stdlib.h>'s EXIT_SUCCESS/EXIT_FAILURE and
-\ <fcntl.h>'s open(2) flags.
-
-
-
-\ ===========================================================================
 \ cc-preprocess  ( -- )
 \ ===========================================================================
 \ Top-level driver.  Walks cc-in-buf and writes the result into cc-src-buf,

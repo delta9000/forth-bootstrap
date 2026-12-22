@@ -6,7 +6,8 @@ program, as an i386 static ELF.  It then hands over to live-bootstrap's
 `steps/tcc-0.9.26`, where that compiler stands in for `tcc-mes`, the copy
 MesCC builds, and live-bootstrap's own script runs on to the tcc it
 publishes.  All of it runs on builder-hex0, live-bootstrap's kernel, in
-one boot from a disk with no program on it.
+one boot. The initial disk contains one executable, builder-hex0's
+512-byte stage 1. Stage 2 and both input programs are hex0 text.
 
 Other routes this repository used to hold (an x86-64 seed, the kernels K0
 and K1, the hand-off from K0 to builder-hex0, the GCC chain) are at tag
@@ -170,14 +171,13 @@ compares the result with their `tcc-0.9.26.x86.checksums`:
 | `/usr/lib/mes/crtn.o` | `461ca149…` | same |
 | `/usr/lib/mes/tcc/libtcc1.a` | `136f97c3…` | same |
 
-**What this proves:** live-bootstrap's own script, with the same commands,
-`-g`, working directories and paths, reaches the tcc and libraries it
-publishes from either of two unrelated first compilers, MesCC or the Forth
-compiler.  This is a diverse double-compile check of live-bootstrap's
-`/usr/bin/tcc`.  The two routes differ up to tcc-boot0 and have the same
-bytes from tcc-boot1 on.
+The first two rows have separate pins. The following eight compare
+against live-bootstrap's published checksums. The replay holds flags,
+working directories and paths fixed. Agreement on those files leaves
+the correctness of the shared sources and the compiler's behaviour on
+other inputs open.
 
-**What it does not prove:**
+**Limits of the host replay**
 - Every program runs on the host's Linux kernel through its 32-bit
   support.  The one boot below runs them on builder-hex0.
 - Host bash stands in for kaem.  The other commands of the kaem text are

@@ -11,10 +11,11 @@
 \                            sk-struct        : arena-pointer to descriptor
 \                            sk-enum          : integer value
 \                            sk-typedef       : encoded type word
-\   cc-sym-extra     [id] : one more fact, whose meaning depends on the symbol
-\   cc-sym-extra2    [id] : and, for sk-func only, a second one
-\ Nothing outside this file names the two extra arrays: each meaning has its
-\ own accessor (see "Field accessors" below).
+\   cc-sym-extra     [id] : array length or pending calls
+\   cc-sym-extra2    [id] : object size or pending function addresses
+\   cc-sym-desc      [id] : type descriptor
+\   cc-sym-inner     [id] : inner array information
+\   cc-sym-qualified [id] : type qualifiers
 \
 \ Scope markers stored in cc-scope-stack (push records the current sym-count;
 \ pop restores it, discarding all symbols added since the matching push).
@@ -140,15 +141,12 @@ variable cc-scope-depth
 : cc-sym-type-of       cc-sym-type      cell[] @ ;       \ ( id -- ty   )
 : cc-sym-val-of        cc-sym-val       cell[] @ ;       \ ( id -- val  )
 
-\ The extra cell means one of three things, depending on the symbol; each
-\ meaning has its own accessors, all over the same cc-sym-extra array.
-\   array length: an array local or global's element count; 0 for a scalar.
+\ cc-sym-extra holds an object's array length (0 for a scalar) or a
+\ function's call fixups.
 : cc-sym-array-len-of     cc-sym-extra     cell[] @ ;  \ ( id -- n    )
 : cc-sym-set-array-len    cc-sym-extra     cell[] ! ;  \ ( n id --    )
-\   struct descriptor: a struct or struct-pointer local or global's
-\   descriptor (060-cc-types.fth).  Its type's base is ty-struct, which is
-\   how readers tell this meaning from an array length (so the subset has
-\   no arrays of structs).
+\ The descriptor has its own cell. An array of structs needs both
+\ an element count and a descriptor.
 : cc-sym-struct-desc-of
   cc-sym-desc cell[] @ ;  \ ( id -- desc )
 : cc-sym-set-struct-desc
@@ -159,7 +157,7 @@ variable cc-scope-depth
 \   `call rel32` sites waiting for its address.  This word gives the cell's
 \   address, so the list code can push onto it (0 = no pending calls).
 : cc-sym-call-fixups cc-sym-extra cell[] ;
-\ The extra2 cell has one meaning, for sk-func only.
+\ cc-sym-extra2 holds object size in bytes or, for a function,
 \   address fixups: the head of the list of `mov eax, imm32` sites that
 \   load the function's address before it is defined (a forward-declared
 \   function used as a value, e.g. `common_recursion(expression)` before

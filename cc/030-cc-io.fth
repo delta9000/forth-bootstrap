@@ -7,8 +7,8 @@
 \      it into the 2 MiB cc-src-buf, which the lexer walks via peek/next.
 \   B. Accumulate the output ELF into cc-out-buf via emit-byte / 4le / 8le
 \      with patch-byte / patch-4le for back-fixups.
-\   C. Write cc-out-buf to a path via 010-lib.fth's open/write/close.
-\   D. Shared helpers: identifier classifiers, cell[], cc-name-find.
+\   C. Share identifier classifiers, cell[], cc-name-find and workspace allocation.
+\   D. Collect the input paths. The driver writes the finished output.
 \
 \ Depends on 010-lib.fth: constant, variable, create, allot, [lit], if,/then,/else,,
 \   begin,/while,/repeat,, exit,, +, -, /, =, >, >=, 0=, 0<, +!, !, @, c!, c@,
@@ -98,9 +98,9 @@ variable cc-out-pos
   cc-out-buf cc-out-pos @ + c!
   1 cc-out-pos +! ;
 
-\ x{ hh ... }  010-lib.fth's c{ with cc-emit-byte as the sink: `x{ 48 89 f8 }`
-\ emits what `[lit] 72 cc-emit-byte [lit] 137 cc-emit-byte [lit] 248
-\ cc-emit-byte` emits, and compiles to the same code.
+\ x{ hh ... }  Like c{ with cc-emit-byte as the sink. For example,
+\ `x{ 31 d2 }` emits xor edx, edx, the same two bytes as
+\ `49 cc-emit-byte 210 cc-emit-byte`.
 ' cc-emit-byte constant cc-emit-byte-xt
 : x{  cc-emit-byte-xt hex{ ; immediate
 
@@ -131,7 +131,7 @@ variable cc-out-pos
   256 /     r> 3 + cc-out-patch-byte ;    ( v>>24>>8 popped )
 
 \ ===========================================================================
-\ D. Helpers shared by the preprocessor, lexer and symbol table
+\ C. Helpers shared by the preprocessor, lexer and symbol table
 \ ===========================================================================
 
 \ ident-start? ( c -- f )  letter or '_'.
@@ -170,9 +170,8 @@ variable cc-nf-lens
     1-                                           \ i--
   repeat, ;                                      \ not found: i = -1
 
-\ cc-name-hash ( a u -- h )  djb2 over the name, as the linker hashes
-\ symbols (140-cc-link.fth), masked to cc-name-buckets.  The macro and
-\ symbol tables (040, 070) keep, per hash, their newest entry in a bucket
+\ cc-name-hash ( a u -- h )  djb2 over the name, masked to cc-name-buckets.
+\ The macro and symbol tables (040, 070) keep their newest entry in a bucket
 \ and link the older ones behind it, so a lookup compares only the names
 \ that share its hash.
 4096 constant cc-name-buckets
@@ -184,7 +183,7 @@ variable cc-nf-lens
   repeat, 2drop
   r> cc-name-buckets 1- and ;
 
-\ Round before mmap only after rejecting zero, negative and overflowing sizes.
+\ Round the request for brk-alloc to a page after checking the size.
 \ Requests are policy constants at callers; this helper never grows a buffer.
 : cc-workspace-round ( bytes code -- page-bytes )
   >r dup [lit] 0 <= if, r@ cc-die then,
@@ -197,7 +196,7 @@ variable cc-nf-lens
   dup [lit] 0 <= if, r@ cc-die then, r> drop ;
 
 \ ===========================================================================
-\ E. The C source files
+\ D. The C source files
 \ ===========================================================================
 \ The C source comes from files named beforehand: builder-hex0's
 \ descriptor 0 is the boot disk's command stream and never ends.

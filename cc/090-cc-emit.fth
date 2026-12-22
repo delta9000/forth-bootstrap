@@ -134,13 +134,12 @@
 \ ===========================================================================
 \ Globals live in two areas placed after the code, in the same PT_LOAD
 \ segment:
-\   data  scalars, and whatever has an initializer.  Built in
-\         cc-globals-buf during parsing (initializer bytes are written
-\         straight in; the rest stays zero) and appended to the output
-\         file.
-\   bss   arrays.  They start zeroed, so they take no room in the file:
-\         the segment's p_memsz simply extends past its p_filesz, and
-\         the kernel zero-fills the difference.
+\   data  cc-nobject (115) reserves a fresh slot here for an object
+\         declared with an initializer. The file carries zeroed storage.
+\         Code from 118 runs the static initializers before main.
+\   bss   fresh slots without initializers, including scalars, and
+\         enlarged objects. The loader supplies the space beyond p_filesz
+\         up to p_memsz. Each byte there starts at zero.
 \ Each global gets a SLOT: its offset in the data area, or cc-bss-flag
 \ plus its offset in the bss.
 \

@@ -192,7 +192,7 @@ variable cc-last-expr-array-inner                  \ row width for a two-dimensi
   cc-last-struct-desc ! cc-last-expr-type ! ;
 
 \ cc-emit-materialize ( -- )  If edx:eax holds an address not yet loaded, load
-\ through it (one byte or eight) so edx:eax holds the value, and mark it a plain
+\ through it at the type's width (1, 2, 4 or 8 bytes) and mark it a plain
 \ value.  The struct descriptor and type describe the value either way, so
 \ they are kept.  A no-op for lv-value and lv-local.
 : cc-emit-materialize
@@ -334,7 +334,7 @@ variable cc-ff-result-record
 \ followed by any number of postfix operators ('.' '->' '[' '++' '--').
 \ Each word below handles one form and returns with exit, as soon as it has
 \ compiled it.  Each failure dies through cc-die (020-cc-arena.fth) with its
-\ own code; Appendix G of the book lists them.
+\ own code. See tests/cc/gates/check-coverage.sh.
 
 \ cc-parse-string-literal ( -- )  The current token is a string literal.
 \ We emit the bytes inline in the code stream and jump over them, then load
@@ -391,9 +391,8 @@ variable cc-ff-result-record
 \ deref-pending lvalues (lv-deref); array globals decay to their address
 \ (lv-value).
 \
-\ The type decides which extra fact the symbol carries (070):
-\   ty-struct base -> cc-sym-struct-desc-of (NOT an array length).
-\   any other      -> cc-sym-array-len-of (>0 for arrays, 0 otherwise).
+\ The symbol has separate cells for the descriptor and element count.
+\ An array keeps both when its address becomes a pointer to its first element.
 : cc-parse-global-ref
   dup cc-sym-qualified cell[] @ >r
   dup cc-sym-array-inner-of >r
