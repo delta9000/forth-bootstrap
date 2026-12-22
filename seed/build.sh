@@ -24,6 +24,11 @@ EOT
     exit 1
 fi
 
-"$HEX0" seed/000-seed.hex0 seed-forth
-chmod +x seed-forth
+# A running seed can still have its image mapped. Assemble beside the
+# destination and replace the directory entry only after the file is ready.
+work=$(mktemp -d .seed-build.XXXXXXXX)
+trap 'rm -f "$work/seed-forth"; rmdir "$work"' EXIT
+"$HEX0" seed/000-seed.hex0 "$work/seed-forth"
+chmod +x "$work/seed-forth"
+mv -fT "$work/seed-forth" seed-forth
 echo "Built seed-forth ($(wc -c < seed-forth) bytes) using $HEX0"
