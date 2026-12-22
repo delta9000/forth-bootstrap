@@ -27,9 +27,10 @@ builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
      └─ Forth library (forth/010-lib.fth, 020-cc-arena.fth)
          └─ C compiler in Forth (cc/030 to 119)
              ├─ kaem, sha256sum, ungz, untar, simple-patch, ... against M2libc
-             └─ tcc 0.9.26 + Mes libc = /usr/bin/tcc-mes        (tinycc/)
+             └─ tcc 0.9.26 + Mes libc = /usr/bin/tcc-mes        (local pin)
                  └─ live-bootstrap's steps/tcc-0.9.26/pass1.kaem:
-                    tcc-boot0, tcc-boot1, tcc                 = live-bootstrap's
+                    tcc-boot0          (local pin)
+                    tcc-boot1, tcc     (live-bootstrap's published digests)
 ```
 
 Why it is built this way:

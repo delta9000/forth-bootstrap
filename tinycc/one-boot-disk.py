@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Write builder-hex0's disk for the one-boot TinyCC step: sources and
-scripts only, no program built on the host.
+"""Write builder-hex0's disk for the one-boot TinyCC step.
+
+The host supplies stage 1 in executable form and the rest as sources
+and scripts.
 
     python3 -I tinycc/one-boot-disk.py OUT STAGE1
 

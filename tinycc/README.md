@@ -221,9 +221,9 @@ The checks around it (`./check-all.sh` steps 08 to 12):
 
 `tests/tinycc/one-boot-check.sh` (`./check-all.sh` step 15) goes
 from two hex0 sources to live-bootstrap's tcc-0.9.26 on builder-hex0 in
-one QEMU boot of 25 s with KVM.  No program
-is on the disk: everything that runs is assembled or compiled in the
-boot.  `forth/CONTRACT.md`, section 7, is the design.
+one QEMU boot of 25 s with KVM. The host assembles the 512-byte stage 1.
+Everything else that runs in the guest is assembled or compiled during
+the boot. `forth/CONTRACT.md`, section 7, is the design.
 
 **The disk.**  `tinycc/one-boot-disk.py` writes it in the layout of
 live-bootstrap's `lib/generator.py`: builder-hex0's stage 1 (assembled by

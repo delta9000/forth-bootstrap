@@ -3,8 +3,9 @@
 `000-seed.hex0` is a 1,191-byte Forth for i386, written as commented
 hex0.  builder-hex0's built-in `hex0` assembles it in the boot;
 `seed/build.sh` assembles it on the host into `./seed-forth`
-with stage0-posix's `hex0-seed`.  Everything else the route runs before
-the first tcc is Forth text that this program reads from files.
+with stage0-posix's `hex0-seed`. The seed reads a library and a compiler
+from Forth files. That compiler builds kaem, eleven tools and the first
+TinyCC.
 
 `SPEC.md` is its specification: the 21 words, 64-bit cells on a
 32-bit machine, how it reads its input by file name, its memory map and
@@ -20,9 +21,9 @@ was converted from and no program that generated it.
 Because nobody should have to trust hand-written hex, it is checked by
 independent assemblers: `tests/seed/asm-check.py` takes the
 instruction written in each line's comment, assembles the comments with
-GNU as and again with llvm-mc, and requires both to produce exactly the
-bytes in the file.  What the code does, as opposed to what it encodes, is
-tested by `tests/seed/test.sh` (76 cases, and again under strace) and
+GNU as and, when installed, llvm-mc, and requires each assembler to
+produce exactly the bytes in the file. The seed's behavior is tested
+by `tests/seed/test.sh` (76 cases, and again under strace) and
 by `tests/seed/boot-check.sh` on builder-hex0.
 
 ## How to read the file
