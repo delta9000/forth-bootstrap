@@ -5,21 +5,20 @@
 \ subsequent test ANDs its boolean in.  The trailing `0= die` turns
 \ acc=-1 into exit code 0 and acc=0 into exit code 255.
 
-\ ----- cc-alloc: returns distinct, 8-byte-aligned addresses -----
-\ a1 = cc-alloc(16); store 42 there.  a2 = cc-alloc(16).  Verify:
-\   - a1 != a2 (different blocks)
-\   - a2 = a1 + 16 (alignment is exactly 16 since 16 already is /8)
-\   - the value 42 written at a1 reads back unchanged.
-[lit] 16 cc-alloc                                ( a1 )
+\ cc-alloc rounds the size, preserving the base address modulo 8.
+\ A 9-byte request takes 16 bytes. The next allocation starts there
+\ and leaves the first cell intact.
+[lit] 9 cc-alloc                                 ( a1 )
 [lit] 42 over !                                  \ store 42 at a1
-[lit] 16 cc-alloc                                ( a1 a2 )
+[lit] 8 cc-alloc                                 ( a1 a2 )
+[lit] 99 over !                                  \ write in the second block
 2dup <>                                          ( a1 a2 f1 )
 >r                                               ( a1 a2  R-f1 )
 2dup swap [lit] 16 + =                           ( a1 a2 f2 )
 r> and >r                                        ( a1 a2  R-f1andf2 )
 swap @ [lit] 42 =                                ( a2 f3 )
 r> and                                           ( a2 acc )
-swap drop                                        ( acc )
+swap [lit] 8 + cc-arena-ptr @ = and              ( acc )
 
 \ ----- bytes-eq: matching buffers -----
 \ Allocate two 4-byte regions, fill both with "ABCD", compare.

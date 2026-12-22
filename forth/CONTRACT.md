@@ -241,6 +241,13 @@ time `over` is redirected the file has defined its own immediate
 through `seed-over`, the constant taken before that definition. After
 the file is loaded every target's first byte is `E9` **[measured]**.
 
+`cc-alloc` returns the old bump pointer. For the bounded requests the
+compiler makes, it advances by `8 * ((n + 7) / 8)` bytes with integer
+division, or dies with code 10 if that would exceed the arena limit.
+This preserves the base address modulo eight. A dictionary buffer can
+begin at any byte. `cc/test-020-cc-arena.fth` checks the stride for a
+nine-byte request and an eight-byte request.
+
 The hash walk (`fh-insert`, `fh-index`, `fh-find`) is Forth: 4,096
 8-byte buckets, 16-byte nodes of a link and a header address, header
 offsets 9 and 10, LAST_FOUND through
@@ -395,7 +402,7 @@ needs exist (after the outer interpreter has taken over, where control
 flow is available). The library therefore defines `native!` itself, and
 `forth/020-cc-arena.fth` uses the library's.
 
-Reading is one `read` per byte. A first-tcc run reads 360,296 bytes of
+Reading is one `read` per byte. At commit `712024a` a first-tcc run read 360,296 bytes of
 Forth in 360,312 calls **[measured]** (section 9): about 23 ms on
 builder-hex0, computed from 242 cycles a call (P§7). On Linux the whole
 run takes 0.74 s, 0.06 s of it system time. No buffer is kept.
@@ -716,7 +723,7 @@ as the seed builds them on Linux, and live-bootstrap's `tcc-boot1`,
 program's name and seven arguments, and under kaem the seed runs four
 processes deep.
 
-**[measured]** on this tree (commit 712024a), on Linux 7.3.4 through its
+**[measured]** at commit `712024a`, on Linux 7.3.4 through its
 IA32 support, on a Ryzen 7 9700X:
 
 - `tests/tinycc/seed-check.sh` keeps its fifteen traces in
