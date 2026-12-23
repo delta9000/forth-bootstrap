@@ -83,8 +83,10 @@ Verified, for data:
     comment and the name's length; name equals the quoted string and the
     heading's NAME.  The code heading that follows sits at header + 6 +
     nlen.  The names are exactly SPEC 6.2's 21.
-  - LATEST (rule 10): the first line written exactly as
-    "mov dword [LATEST], 0x0804NNNN (NAME header)" starts the chain walk:
+  - The five bytes that native! replaces in key and find (section 7.7)
+    fit in the file and contain just the entry label and no header.
+  - LATEST (rule 10): the load "mov esi, STATE" followed by
+    "mov dword [esi+8], 0x0804NNNN (NAME header)" starts the chain walk:
     it must name the last header in the file, reach every header once and
     end at link 0.
   - Every ";;" line that looks like a heading or label (it has " @ 0x",
@@ -157,7 +159,7 @@ DICT_HEAD = re.compile(r"^;; --- (\S+) @ 0x([0-9A-F]+) --- header(  IMMEDIATE)?$
 LOCAL = re.compile(r"^;; (\.[a-z_]+):$")
 REL = re.compile(r"\(rel(8|32) = 0x([0-9A-F]+) - 0x([0-9A-F]+)\)")
 NOTE = re.compile(r"\(([^()]*)\)")
-LATEST_INIT = re.compile(r"mov dword \[LATEST\], (0x0804[0-9A-F]{4}) \((\S+) header\)")
+LATEST_INIT = re.compile(r"mov dword \[esi\+8\], (0x0804[0-9A-F]{4}) \((\S+) header\)")
 
 
 class Check:
@@ -596,7 +598,10 @@ def main():
                     ck.expect(ops == ["4"], lineno, "convention",
                               f"a dictionary word's code returns with 'ret 4', not '{line}'")
                 init = LATEST_INIT.fullmatch(text.split(";", 1)[0].strip())
-                if init and latest_init is None:
+                if init:
+                    ck.expect(routine == "_start" and previous == "mov esi, STATE",
+                              lineno, "chain", "initialize LATEST just after mov esi, STATE in _start")
+                    ck.expect(latest_init is None, lineno, "chain", "second LATEST initializer")
                     latest_init = (lineno, number(init.group(1)), init.group(2))
             previous = line
         if line is None:               # rejected and reported; keep later offsets
@@ -613,8 +618,20 @@ def main():
     ck.expect(sorted(order) == sorted(WORDS), 0, "names",
               f"the headers are not exactly SPEC 6.2's 21 names: missing "
               f"{sorted(set(WORDS) - set(order))}, extra {sorted(set(order) - set(WORDS))}")
+    # A short jump to shared code may save bytes, but no other entry
+    # can share the five bytes that native! overwrites with E9 rel32.
+    for name in ("key", "find"):
+        if name not in headers:  # missing words were reported above
+            continue
+        offset, _, lineno = headers[name]
+        xt = offset + 6 + len(name)
+        entries = [pos for pos in labels.values() if xt <= pos < xt + 5]
+        overlaps = any(xt <= pos < xt + 5 for pos, _, _ in headers.values())
+        ck.expect(xt + 5 <= size and entries == [xt] and not overlaps, lineno,
+                  "convention", f"{name} needs five bytes at its entry for native!")
+
     if latest_init is None:
-        ck.fail(0, "no line 'mov dword [LATEST], 0x0804NNNN (NAME header)'")
+        ck.fail(0, "no line 'mov dword [esi+8], 0x0804NNNN (NAME header)'")
     else:
         by_addr = {BASE + off: n for n, (off, _, _) in headers.items()}
         seen, addr = [], latest_init[1]

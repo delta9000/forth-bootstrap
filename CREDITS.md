@@ -9,7 +9,7 @@ own license.
 
 | What | Where | From | License |
 |---|---|---|---|
-| hex0-seed (229 bytes; assembles builder-hex0's stage 1 and the reference seed on the host), `kaem-minimal.hex0` (assembled in the boot as kaem-optional-seed) | `vendor/stage0-posix/bootstrap-seeds`, `vendor/stage0-posix/x86` | [stage0-posix](https://github.com/oriansj/stage0-posix) / [bootstrap-seeds](https://github.com/oriansj/bootstrap-seeds) | GPL-3.0-or-later |
+| hex0-seed (229 bytes; assembles builder-hex0's stage 1 and the reference seed on the host) | `vendor/stage0-posix/bootstrap-seeds` | [stage0-posix](https://github.com/oriansj/stage0-posix) / [bootstrap-seeds](https://github.com/oriansj/bootstrap-seeds) | GPL-3.0-or-later |
 | mescc-tools-extra (`catm`, `match`, `mkdir`, `cp`, `rm`, `chmod`, `sha256sum`, `untar`, `ungz`) and M2libc, compiled by the seed (`tinycc/build-tools.sh`) | `vendor/stage0-posix/mescc-tools-extra`, `vendor/stage0-posix/M2libc` | stage0-posix | GPL-3.0-or-later |
 | kaem, compiled by the seed, and its test scripts | `vendor/mescc-tools/Kaem` | [mescc-tools](https://github.com/oriansj/mescc-tools) | GPL-3.0-or-later |
 | One gate fixture taken from M2-Planet | `tests/cc/gates/G4.c` | [M2-Planet](https://github.com/oriansj/M2-Planet) | GPL-3.0-or-later |

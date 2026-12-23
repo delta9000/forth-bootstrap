@@ -72,9 +72,8 @@ done
 "$BIN/catm" "$SRC/mes-libc.c" tinycc/mes-libc.c
 "$BIN/catm" "$SRC/mes-libc-native.c" tinycc/mes-libc-native.c
 
-# Compile.  Anything the seed prints is a failure: the Forth outer
-# interpreter reports an unknown word on stdout and goes on, and the
-# compiler reports an error on stderr.
+# Expect silence. An unknown word exits 2 after a message on stdout.
+# The C compiler reports errors on stderr.
 rm -f "$OUT/tcc-first"
 rc=0
 ${SEED_TRACE:+strace -o "$SEED_TRACE/tcc-first.strace"} \

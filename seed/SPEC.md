@@ -1,9 +1,9 @@
 # SEED-SPEC: the Forth seed for builder-hex0, `seed/000-seed.hex0`
 
-Specification of the seed, `seed/000-seed.hex0` (1,020 bytes when
-assembled). The original specification preceded the implementation.
-This edition describes the interfaces the seed and its callers share,
-including the four-byte dictionary links of section 6.
+The assembled seed occupies 950 bytes. The original specification
+preceded the implementation. This edition describes the interfaces
+the seed and its callers share, including the four-byte dictionary
+links of section 6.
 `./check-all.sh` runs the checks of section 13 as steps
 01 to 03, 09, 14 and 15.
 
@@ -53,18 +53,27 @@ builder-hex0, descriptor 0 is the boot disk's command stream, one byte per
 call and no end of file (P§5, B2:1335). It does not look at ARG; it leaves
 the argument vector where the library can find it (section 3.3).
 
-It is assembled twice from the same source:
+On the host, `seed/build.sh` assembles `./seed-forth` with stage0-posix's
+`vendor/stage0-posix/bootstrap-seeds/POSIX/AMD64/hex0-seed`. In the boot,
+the only program the built-in `hex0` command assembles is the same Forth
+seed (B2:2237-2393). After loading the files, builder-hex0's shell runs
+these three commands from `tinycc/one-boot-disk.py`.
 
-- on the host by stage0-posix's `hex0-seed`
-  (`vendor/stage0-posix/bootstrap-seeds/POSIX/AMD64/hex0-seed`), into
-  `./seed-forth`, by `seed/build.sh`;
-- in the boot by builder-hex0's built-in `hex0` command (B2:2237-2393),
-  as live-bootstrap's `lib/generator.py:208-233` has it assemble
-  `hex0-seed` and `kaem-optional-seed`.
+    hex0 /seed/000-seed.hex0 /seed-forth
+    /seed-forth /boot/start.fth
+    /x86/bin/kaem --verbose
 
-It runs on two kernels, and MUST use only what both provide:
+The shell can pass only one argument to a program. The disk writer
+therefore joins `forth/010-lib.fth`, a newline and
+`tinycc/jobs/build-kaem.fth` into `/boot/start.fth`. On the first run
+the library reads the appended job and builds kaem from C. Starting
+in `/`, kaem reads its default script, `/kaem.run`. It can pass more
+arguments. On later runs the library reads the job named by `argv[2]`,
+and `boot-only` exits if that job returns to the appended text.
 
-- Linux, through its IA32 support (the acceptance runs on the host);
+The seed MUST use only facilities available on both kernels.
+
+- Linux, through its IA32 support for native runs on the host.
 - builder-hex0, where every program runs in ring 0 with no paging (P§6).
 
 What both provide, and all the seed may use:
@@ -114,12 +123,11 @@ bytes, so that it ends below 0x08049000 (section 3).
   measured, P§2: file end 0x0804dca8, break 0x0806dca8). Memory above the
   break is plain RAM that reads and writes (P§2).
 
-So on both kernels every byte from the end of the file to 0x0A048000
-reads as zero at entry. On builder-hex0 the break starts about 31.9 MiB
-below the image's end (at 0x080683FC for this 1,020-byte file), inside
-the dictionary space, and growing the break
-zeroes everything from the old break to the new (B2:1435-1441, P§2).
-Section 3.2 deals with that.
+On both kernels every byte from the end of the file to 0x0A048000
+reads as zero at entry. The 950-byte file ends just before 0x080483B6.
+On builder-hex0 the break starts at 0x080683B6, inside the dictionary
+space. Growing the break zeroes everything from the old break to the
+new (B2:1435-1441, P§2). Section 3.2 deals with that.
 
 Why 32 MiB: the library never asks the kernel for the megabyte buffers it
 creates in the dictionary (`cc/030-cc-io.fth`: the input, source and
@@ -228,8 +236,8 @@ The rest of the page:
   message prints, 2 for `?` and newline. The library also writes into the
   two bytes after a token of up to 255 bytes: `unknown` puts `?` and a
   newline there and `include` a NUL (`forth/010-lib.fth`). Its
-  placement is FREE within the first rule: nothing learns its address
-  except from `token`.
+  placement is FREE within the first rule. In this image the buffer
+  (TIB) starts at `state` + 48. Callers get its address from `token`.
 
 ## 4. Registers, cells and the entry state
 
@@ -296,8 +304,8 @@ The seed then, in an order that respects section 3.2:
    edx = 0. A result with the sign bit set is a failure (Linux returns a
    negative errno, builder-hex0 returns -1, B2:1060-1063 and P§5): exit with
    status 1. Otherwise the result goes into INPUT;
-5. sets esi to 0x08059000, HERE to 0x0805A000 and LATEST to one of its
-   headers (section 6.2), and enters the outer loop (section 9).
+5. sets esi to 0x08059000, HERE to 0x0805A000 and LATEST to the last
+   header in the file (section 6.2), and enters the outer loop (section 9).
 
 The kernel's argument block stays on the return stack below everything
 the seed pushes; the seed never returns to it.
@@ -323,7 +331,10 @@ are in section 5.2).
 
 MUSTs that follow:
 
-1. All 21 words leave by `ret 4`, or by a jump as in the third point.
+1. All 21 words return by `ret 4`, directly or through shared code.
+   For example, `+` stores the sum in the second cell and jumps to
+   `drop` to pop that cell into edx:eax. `*` already has its result in
+   edx:eax and jumps straight to the same `ret 4`.
 2. The compiler lays calls and returns in exactly these bytes (section 8).
 3. When the seed itself calls `key`, `find` or `token` it MUST use the
    same convention, with the registers of section 4.1 in place. The
@@ -336,7 +347,7 @@ MUSTs that follow:
 6. Calls between routines of the seed that are not dictionary words are
    FREE: plain `call` and `ret` are fine there.
 
-A call is thus 7 bytes and a return 3.
+A compiled call is thus 7 bytes and a return 3.
 
 ### 5.2 The traces
 
@@ -578,10 +589,16 @@ still pushed.
    (0x0A), or to end of input, then start again at step 1. If the byte
    that terminated the `\` token was itself the LF, the comment is
    already over. A `\` inside a longer token is an ordinary character.
-4. A token of 1 to 255 bytes is returned. When a 256th byte would be
-   stored, the token is fatal as in section 9.3: the first 256 bytes are
-   printed, followed by `?` and a newline, and the seed exits with status
-   2 without reading further.
+4. A token of 1 to 255 bytes is returned. Storing the 256th byte is
+   fatal (section 9.3). The seed prints those 256 bytes, `?` and a
+   newline, and exits with status 2 without reading further.
+
+The seed saves the old stack top once. Across each call to `key` it
+saves esi and the count in ecx on the return stack. Restoring esi
+discards the temporary push by `key` while retaining its byte in edx:eax.
+A count of −1 skips a comment without storing or counting its bytes.
+Only LF or end of input ends that skip. In particular, a CR after the
+backslash starts the skip and a following LF ends it.
 
 Other requirements:
 
@@ -606,7 +623,9 @@ is stored in LAST_FOUND and its xt (header + 6 + nlen) is returned. With
 no hit the result is a cell of 0; LAST_FOUND is then not relied on, and
 whether `find` writes it on a miss is FREE.
 
-- The comparison is byte-exact and case-sensitive.
+- The comparison is byte-exact and case-sensitive. The seed compares
+  all 32 bits of the count with the zero-extended length byte before
+  reading any name bytes. A count of 65,539 cannot match `dup`.
 - Flags play no part. There is no hidden bit: a word is findable from the
   moment `:` has created its header, including inside its own definition.
   `fh-index` in `forth/020-cc-arena.fth` calls itself and depends on that.
@@ -688,6 +707,12 @@ Requirements that follow, for `key` and `find`:
 4. The seed may not assume anything about registers after such a call
    beyond section 4.1.
 
+The assembler check locates both entries from their headers. Each
+five-byte region must fit in the file, contain no header and have
+just the entry label. This catches a shared return placed inside a
+patch. The check cannot prove what a computed jump or fall-through
+will do.
+
 Rule 3 is a hard requirement for `token` calling `key`. For the outer
 loop calling `find` and `token`, and for `:` calling `token`, it is a
 design rule and MUST be kept, although no file patches `token`, and the
@@ -718,6 +743,14 @@ listed in `forth/CONTRACT.md`, section 4.2.
   and the library compiles its own literals once it has taken over. Any
   helper routine a literal calls MUST NOT be a dictionary word.
 - **`:`**: the header of section 6.1 and nothing else.
+
+In this image a literal takes 15 bytes. A five-byte `call` to the private
+helper `dpush` at 0x08048150 saves the old top. The helper returns with
+plain `ret`. The next ten bytes load the low half (`B8 imm32`) into eax
+and the high half (`BA imm32`) into edx. The compiler uses the same code
+to emit both kinds of `call`. A word still has its nonzero name length
+in ecx. For a literal the digit loop has counted down to zero, so the
+compiler appends the two loads.
 
 A colon definition is thus straight-line machine code, entered by the
 call of section 5 and left by the `ret 4` that `;` lays. The library
@@ -772,9 +805,11 @@ status 2. Nothing after the token is read or run. The same in compile
 state. Use a single `write` for the whole message. For a 256-byte token
 the message is the first 256 bytes, `?`, newline.
 
-On builder-hex0 descriptors 1 and 2 are the console (B2:1470). Nothing
-there can capture the message, so the exit status is the signal:
-kaem-optional-seed and kaem both stop on a non-zero status.
+On builder-hex0 descriptors 1 and 2 are the console (B2:1470). The
+internal shell continues after any exit status. If the first seed run
+fails to produce kaem, the shell still tries to start it, and a missing
+program stops the machine (P§4). Once kaem is running, its default
+strict mode stops the script on a failed seed command.
 
 ### 9.4 Exit
 
@@ -812,15 +847,16 @@ Every row was measured (P§n) unless marked "read".
 | descriptors 0 to 2 write to the console | P§5 (0 and 2 written to), B2:1470 | 9.3 |
 | registers are zero at entry; `argc`, `argv`, null, `envp` on the stack; no auxv | P§4 | 4.3: nothing assumed of the registers |
 | interrupts are enabled in a program the shell starts and disabled in one a program starts; none was seen delivered | P§6 | nothing live below esp covers either case |
-| an argument longer than 255 bytes is cut and runs into its neighbour | P§4 | the boot's commands keep to 255 bytes (`forth/CONTRACT.md`, section 7.2) |
-| `execve` of a missing file stops the machine | P§4 | the boot runs the seed only after `hex0` has built it (the same) |
+| an argument longer than 255 bytes is cut and runs into its neighbour | P§4 | each argument in the boot fits in 255 bytes (`forth/CONTRACT.md`, section 7.3) |
+| `execve` of a missing file stops the machine | P§4 | the shell starts the seed after `hex0` assembles it and kaem after the seed builds it (`forth/CONTRACT.md`, section 7.1) |
 | `fork` followed by `exit` without `execve` loses the parent | P§3 | the seed never forks |
-| the internal shell passes one argument | P§4, B2:2439-2457 | the seed is started by kaem-optional-seed, which passes many |
+| the internal shell passes one argument | P§4, B2:2439-2457 | the first run takes only `/boot/start.fth`. The resulting kaem can pass a job and its arguments on later runs (section 1) |
 | the built-in `hex0` has no end-of-file test inside a comment (read, B2:2361-2368) | | 12, rule 2 |
 
 ## 11. What is not required
 
-- Code size, and the file's size and hash, within 4096 bytes.
+- The interface permits any image up to 4096 bytes. Section 12 pins
+  the size and hash of this implementation.
 - The order of the 21 words in the file and in the chain, and which one
   is last (except that it is not `;`).
 - Where the entry code and the internal routines sit, how many there
@@ -929,7 +965,7 @@ rules:
    file offset NNN (uppercase hex, no load address added); `;; .name:`
    (lower-case letters and underscores) is a label local to the last
    routine. A branch from another routine names both parts, as in
-   `jmp star.consume`. The stated offset must be the offset of the next byte line.
+   `jmp drop.return`. The stated offset must be the offset of the next byte line.
    Any comment line that contains ` @ 0x`, starts with `;; ---`, or is
    only `;; .name` with or without the colon, and does not match a
    pattern fails, except lines starting `;; =====`. Routine names become assembler symbols: keep them plain
@@ -965,13 +1001,15 @@ rules:
    routine heading (not of a local label), unless the instruction carries
    `(NAME header)`, in which case some operand must equal 0x08048000 plus
    NAME's header offset. The note comes last in the instruction part.
-10. **LATEST.** The initial LATEST MUST be set by an instruction written
-    exactly as `mov dword [LATEST], 0x0804NNNN (NAME header)`; the chain
-    walk starts from the first such line. NAME must be the last header
-    in the file, and the walk must reach every header once, in reverse
-    file order, and end at a link of 0; the names must be exactly the 21
-    of section 6.2. NAME cannot be `;`, because the comment is split at
-    `;` first.
+10. **LATEST.** In `_start`, the instruction immediately after
+    `mov esi, STATE` MUST read `mov dword [esi+8], 0x0804NNNN (NAME header)`.
+    Exactly one such initializer is allowed. At this point the empty
+    data stack and the sysvar page share the same base, so `[esi+8]`
+    addresses LATEST. In this image the initializer names the `:` header
+    at 0x08048383. NAME must be the last header in the file. The walk
+    from there must reach all 21 headers of section 6.2 once, in reverse
+    file order, and end at a link of 0. NAME cannot be `;`, because the
+    checker splits the comment at `;` first.
 11. **Dictionary headers.** `;; --- NAME @ 0xNNN --- header`, with
     `  IMMEDIATE` (two spaces) appended for an immediate word, then
     exactly four byte lines:
@@ -992,21 +1030,17 @@ rules:
     `seed-forth` exists at the repository root, it must equal the bytes
     as the script reads them.
 
-Where a rule shows a number of spaces, the checker takes any run of
-whitespace, except the two spaces before `IMMEDIATE`.
+Keep the spacing shown, especially in the LATEST initializer and the two
+spaces before `IMMEDIATE`. The checker matches those forms literally.
 
-**The file's bytes are frozen.** Its comments change only to keep a
-path or a cross-reference true: every comment is stripped before the
-bytes are read, so such an edit leaves the image as it is. `./check-all.sh` step 01
-rebuilds `seed-forth` and checks its size (1,020 bytes), its SHA-256
-against `tests/pins/seed.sha256`, the
-assemblers' agreement with the comments, and check 13, which shows that
-hex0-seed and the checker read the same bytes from the file; steps 14
-and 15 compare builder-hex0's assembly with the host's. The image this
-document describes is sha256
-`ddf07eb82eee348275d10fdfe357e8709b260d3bfdc43301ecb284dc072c2171`
-(`sha256sum seed-forth` after `seed/build.sh`), which is how to confirm
-that an edit to a comment changed nothing.
+**The pinned image.** Step 01 of `./check-all.sh` rebuilds `seed-forth`,
+checks that it occupies 950 bytes, compares its SHA-256 with
+`tests/pins/seed.sha256` and checks the comments against the bytes.
+Rule 13 compares the checker's
+reading of the hex with the output of hex0-seed. Steps 14 and 15 compare
+builder-hex0's assembly with the host's. After `seed/build.sh`,
+`sha256sum seed-forth` must give
+`1345d8846119a87639d6fad37a6e5d3ec8e2f30601412d9542ed8c77d40c726f`.
 
 ## 13. Acceptance
 
@@ -1019,39 +1053,43 @@ These need only the seed.
 
 | check | step | what it proves |
 |---|---|---|
-| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 1,020 bytes |
+| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 950 bytes |
 | `python3 tests/seed/asm-check.py` | 01 | section 12 |
 | `tests/seed/test.sh` | 02 | the cases below and the arithmetic comparisons must all pass |
 | `tests/seed/test.sh --strace` | 03 | the same cases under `strace -f` (`tests/seed/strace-check.py`): the only calls are `brk`, `open`, `read`, `write` and `exit`; `open` once per case, twice in the two cases whose own Forth calls `open` through `syscall6` (the INPUT case and the failed `open`), and not at all with no argument; no `read` of descriptor 0; every `read` has count 1; no `brk` below the current break |
 | `tests/seed/boot-check.sh` | 14 | builder-hex0's built-in `hex0` assembles the same source in a boot, the result equals the host's `./seed-forth`, and it runs there |
 
-The cases of `tests/seed/test.sh`, 76 of them. Each puts seed-level
-Forth in a file and runs `./seed-forth FILE`. A case that prints or
-exits by itself starts with a two-line prelude that defines `emit` and
-an exit word on `syscall6`, with Linux's i386 call numbers (4 for write
-and 1 for exit):
+`tests/seed/test.sh` runs 80 cases. Except for the two startup failures,
+each puts seed-level Forth in a file and runs `./seed-forth FILE`.
+Cases that need `emit` or `die` use a two-line prelude defining them
+with `syscall6` and Linux's i386 call numbers (4 for write and 1 for exit).
 
-- an empty file exits 0; end of file in the middle of a definition
-  exits 0;
-- no argument exits 1; a missing file exits 1; neither prints anything;
-- an unknown token prints the token, `?` and a newline and exits 2, and
-  nothing after it runs; the same in compile state; `-5`, `0x41`, `$41`,
-  `1x`, `12a` and `(` are unknown;
-- `\` comments: a line holding only `\`, a trailing `\ text`, `\` as the
-  last byte of the file, `\` inside a longer token;
-- whitespace: space, tab, LF and CR separate tokens;
-- a 255-byte token is looked up; a 256-byte one is fatal, with a message
-  of exactly 258 bytes;
-- numbers: 0, 9223372036854775808 and 18446744073709551425 exact, and
-  wrap past 2^64;
-- a defined word whose name starts with digits is a word;
-- every word of section 7.1, each on values with a nonzero high half;
-- Appendix B's vectors for `*` and `/`;
+- An empty file and end of file in the middle of a definition both
+  give exit status 0.
+- No argument and a missing file both give status 1 and no output.
+- An unknown token prints the token, `?` and a newline and exits 2,
+  even in compile state. Nothing after it runs. Unknown tokens include
+  `-5`, `0x41`, `$41`, `1x`, `12a` and `(`.
+- A lone `\` starts a comment, including one immediately followed by LF
+  or end of file. A `\` inside a longer token is ordinary text. A comment
+  can span a CR and 256 token bytes before LF. Two calls to `token`
+  both give length zero at the end of a comment without a final LF.
+- Bytes 1 to 32 separate tokens. Bytes 127 and above belong to tokens.
+- The seed looks up a 255-byte token. A 256-byte token is fatal, with a
+  message of exactly 258 bytes.
+- Decimal input gives 0, 9223372036854775808 and 18446744073709551425
+  exactly and wraps at 2^64.
+- Two consecutive compiled literals followed by a call to `swap`
+  preserve both numbers and the cell beneath them.
+- A defined word whose name starts with digits is a word.
+- The cases exercise every word of section 7.1 with nonzero high halves
+  and include Appendix B's vectors for `*` and `/`.
 - A word found by `token find` runs. The newest definition wins, a
   definition can find itself and a miss gives a whole cell of zero.
-  For `swap`, the xt must equal the header in LAST_FOUND plus 10.
-- `key` returns the byte right after the token that called it, and 0 at
-  the end;
+  A count of 65,539 for the bytes of `dup` gives a miss. For `swap`,
+  the xt must equal the header in LAST_FOUND plus 10.
+- `key` returns the byte right after the delimiter that ended its token,
+  and 0 at the end of the file.
 - `:` at the end of the file makes a six-byte header with an empty
   name. HERE and the xt are both six bytes past its start.
 - A new header links to its predecessor through its first four bytes.
@@ -1061,19 +1099,15 @@ and 1 for exit):
   across the seven-byte call, the seven-byte header of `w` and the
   three-byte return of `nop`. A recursive call at the start of a body
   reaches back seven bytes.
-- the five traces of section 5.2, written as tests: `execute`, `r@`, a
-  `branch`, a `0branch` both ways, and a definition ending in a jump to
-  `>r`;
-- INPUT: a file that opens a second file with `syscall6` and stores the
-  descriptor in INPUT continues with the second file's tokens; storing
-  the old descriptor back continues after the point where the first
-  file left off;
-- ARGV: the bytes of `argv[1]` and `argv[2]` are reachable from the
-  ARGV cell;
-- `syscall6`: a failed `open` is negative as a cell (`0<` built from `/`
-  as `forth/010-lib.fth` builds it); `write` returns its count;
-- a file that creates more than 0x20000 bytes of dictionary and reads it
-  back.
+- The five traces of section 5.2 exercise `execute`, `r@`, `branch`,
+  `0branch` both ways, and a definition ending in a jump to `>r`.
+- Opening a second file with `syscall6` and storing its descriptor in
+  INPUT switches to the second file's tokens. Restoring the old
+  descriptor resumes the first file where it left off.
+- The bytes of `argv[1]` and `argv[2]` are reachable from the ARGV cell.
+- Through `syscall6`, a failed `open` gives a negative cell (`0<` built
+  from `/` as in `forth/010-lib.fth`) and `write` returns its count.
+- A file creates more than 0x20000 bytes of dictionary and reads it back.
 
 **The second opinion.** The expected status and output of a case are
 written in `test.sh`, and a wrong expectation that agreed with a wrong
@@ -1081,8 +1115,8 @@ seed would pass. `tests/reference.py` therefore computes them a second
 way, in Python: 64-bit cells as Python integers, the words of section
 7.1 by this document's definitions, numbers by 9.2, the fatal error by
 9.3, and straight-line definitions. `test.sh` compares every case's
-expectation with it and fails on a disagreement. It computes 46 of the
-76 cases, among them every word of 7.1 on values with a nonzero high
+expectation with it and fails on a disagreement. It computes 48 of the
+80 cases, among them every word of 7.1 on values with a nonzero high
 half and Appendix B's vectors, and declines the rest. The cases with no
 second opinion are those that need `token`, `find`, `key` or `syscall6`,
 the system variables (LATEST, HERE, INPUT, ARGV, STATE), a return
@@ -1090,9 +1124,9 @@ address used as data (the traces of section 5.2), control flow, or a
 token of 256 bytes or more, and the two that give the seed no file. For
 those the expectation rests on this document and on the seed.
 
-Until tag `experiments-2026-11-21` the second opinion was the x86-64
-seed, run on the same text; `tinycc/README.md` at that tag gives 65 of
-the 76 cases as run on both seeds.
+At tag `experiments-2026-11-21` the second opinion came from running
+the x86-64 seed on the same text. The `tinycc/README.md` at that tag
+reports that 65 of the then 76 cases ran on both seeds.
 
 Judge every case by its output as well as its exit status. A broken
 primitive can make the outer loop read the next token as the end of
@@ -1103,11 +1137,12 @@ whole output, so this holds wherever a case's expected output is not
 empty; the cases that expect no output are not yet covered.
 
 Step 02 also runs `tests/seed/arithmetic.py`. It compares all eight
-bytes of each result with Python integers, once interpreted and once
+bytes of 2,490 results with Python integers, once interpreted and once
 compiled. The program writes the bytes of a stored cell directly so
 a faulty division cannot also change how the answer is displayed.
 The inputs cover each divisor width, numbers adjoining exact multiples,
-wide products and decimal wraparound. Step 03 traces the 76 file cases.
+wide products and decimal wraparound. Step 03 traces the 80 cases
+on native i386 support. Step 02 can also run under `I386_RUNNER=qemu-i386`.
 
 ### 13.2 With the host files
 
@@ -1134,11 +1169,11 @@ without it. kaem has its own pin, `tinycc/kaem`.
 
 ### 13.3 What a change to the seed touches
 
-The seed's bytes are frozen. If they ever change:
+When changing the pinned image, check the following.
 
-- `check-all.sh` step 01 tests the size, 1,020 bytes; `README.md`,
-  `CLAUDE.md`, `seed/README.md` and `tinycc/README.md` state it, and
-  `CLAUDE.md` and `tinycc/README.md` state the sha256 `ddf07eb8…`.
+- `check-all.sh` step 01 tests the size, 950 bytes. Check the size and
+  hash references in `README.md`, `CLAUDE.md`, `seed/README.md` and
+  `tinycc/README.md` as well.
 - Step 01 checks `tests/pins/seed.sha256` against the assembled file.
   Review any change to this pin alongside the new instructions and
   update section 12. Steps 14 and 15 compare the two assemblies with
@@ -1285,14 +1320,14 @@ come from earlier revisions. The i386 measurements in section 9 of
 the name, outside `\` comments (a `( )` comment is not skipped, so a
 name in a stack comment counts), in `forth/010-lib.fth`, in
 `forth/020-cc-arena.fth`, and in `forth/layers.fth`, the `cc/` files it
-lists, the two drivers and the two jobs of `tinycc/` together. From its
+lists, the two drivers and all three jobs of `tinycc/` together. From its
 line 136 on, `forth/020-cc-arena.fth` defines words of its own under
 most of these names, so a token in the third column usually names that
 word, which is built on the seed's.
 
 | word | the library (010) | the arena file (020) | the other layers, the drivers and the jobs |
 |---|---:|---:|---:|
-| `dup` | 45 | 21 | 430 |
+| `dup` | 45 | 21 | 432 |
 | `drop` | 19 | 11 | 285 |
 | `swap` | 37 | 29 | 217 |
 | `>r` | 15 | 11 | 175 |
@@ -1311,8 +1346,8 @@ word, which is built on the seed's.
 | `find` | 2 | 1 | 0 |
 | `syscall6` | 6 | 0 | 0 |
 | `state` | 11 | 4 | 0 |
-| `:` | 103 | 96 | 584 |
-| `;` | 100 | 92 | 633 |
+| `:` | 103 | 96 | 586 |
+| `;` | 100 | 92 | 635 |
 
 The next three measurements guided the design of the i386 seed. They
 used the x86-64 seed and library of the route at tag
@@ -1373,3 +1408,9 @@ bytes) and of the two files of `forth/` (`tests/forth/asm-check.py`),
 including operands that are assembler constants (`mov eax, [HERE]`).
 They differ on register-to-register `xchg` without eax (section 12,
 rule 7), which no line uses.
+
+**Current image** **[measured]** by `tests/seed/asm-check.py`. GNU as
+and llvm-mc agree with all 950 bytes of hex. The 28 ELF fields take
+84 bytes, the 84 fields of the 21 dictionary headers take 183 bytes,
+and 331 instructions take 683 bytes. The checker verifies 46 heading
+addresses, 52 labels and 61 relative branch notes (four checks each).

@@ -1,6 +1,6 @@
 # The seed
 
-`000-seed.hex0` is a 1,020-byte Forth for i386, written as commented
+`000-seed.hex0` is a 950-byte Forth for i386, written as commented
 hex0.  builder-hex0's built-in `hex0` assembles it in the boot;
 `seed/build.sh` assembles it on the host into `./seed-forth`
 with stage0-posix's `hex0-seed`. The seed reads a library and a compiler
@@ -13,28 +13,46 @@ its system calls (`brk`, `open`, `read`, `write`, `exit`).
 
 ## What fits in one KiB
 
-The entire executable occupies 1,020 bytes, including the ELF headers.
-The kernel, the command runner, the Forth library and the C compiler
-are separate inputs. This is a measure of the Forth seed alone.
+The ELF headers, dictionary and code together occupy 950 bytes.
 
-| Part | Before (`7e17fbd`) | Now | Bytes saved |
+| Part | `7e17fbd` | `68d4fb5` | Now |
 |---|---:|---:|---:|
-| ELF and program headers | 84 | 84 | 0 |
-| 21 dictionary headers | 267 | 183 | 84 |
-| Instructions | 840 | 753 | 87 |
-| **Total** | **1,191** | **1,020** | **171** |
+| ELF and program headers | 84 | 84 | 84 |
+| 21 dictionary headers | 267 | 183 | 183 |
+| Instructions | 840 | 753 | 683 |
+| **Total** | **1,191** | **1,020** | **950** |
 
-Each link stores one four-byte i386 pointer. On either stack it still
-takes an eight-byte cell. For code that inspects headers, flags move
-from offset 8 to 4, length from 9 to 5 and the name from 10 to 6.
-Use `ptr@` to follow a link in the library. Load the seed and library
-from the same revision.
+The first reduction used four bytes per dictionary link, the width
+of an i386 pointer. On either stack an address still takes an eight-byte
+cell. In the library `ptr@` reads a link. Flags sit at offset 4, the
+length at 5 and the name at 6.
 
-The outer loop builds a number in the zero cell that `find` returns
-on a miss. The reader saves the old stack top once per token. Four
-arithmetic words share one return sequence. Both compiled calls and
-return cells keep their original formats. All fifteen compiler outputs
-must still match the same pins.
+The next 70 bytes came out of the instructions. Look at `+` and `*`
+for two ways to share code. Addition writes its result into the second
+cell and jumps to `drop` to load it. Multiplication has already popped
+that cell and holds both halves of the result in registers. It jumps
+straight to `drop.return`. Elsewhere, one loop reads both tokens and
+comments, and one routine emits the call in both a word and a literal.
+
+## What the kernel assembles
+
+At `68d4fb5`, builder-hex0 assembled two programs from hex0 text.
+It needed a 632-byte command runner to start the 1,020-byte Forth
+with several arguments. The shell itself can pass one argument, so
+the [disk writer](../tinycc/one-boot-disk.py) joins the library and
+[the first job](../tinycc/jobs/build-kaem.fth) into one file. The
+kernel starts Forth directly. Forth builds kaem from C.
+
+Together the smaller Forth and the simpler startup remove 702 of the
+1,652 decoded bytes after the kernel (42.5%). The boot sector remains
+512 bytes. The second stage still decodes to 4,096 bytes and includes
+the built-in assembler. Counting both kernel stages too, the total
+falls from 6,260 to 5,558 bytes. Only the boot sector arrives
+assembled. The Forth and C sources are additional inputs.
+
+On the host, the 229-byte AMD64 `hex0-seed` assembles the boot sector
+and a reference copy of the Forth. The [boot check](../tests/seed/boot-check.sh)
+compares that copy with the executable assembled inside the guest.
 
 ## How it was written
 
@@ -48,7 +66,7 @@ independent assemblers: `tests/seed/asm-check.py` takes the
 instruction written in each line's comment, assembles the comments with
 GNU as and, when installed, llvm-mc, and requires each assembler to
 produce exactly the bytes in the file. The seed's behavior is tested
-by `tests/seed/test.sh` (76 cases, and again under strace) and
+by `tests/seed/test.sh` (80 cases, and again under strace) and
 by `tests/seed/boot-check.sh` on builder-hex0.
 
 ## How to read the file
@@ -72,7 +90,7 @@ From the repository root:
     tests/seed/test.sh
 
 On a kernel without IA32 support, run
-`I386_RUNNER=qemu-i386 tests/seed/test.sh`. This runs the 76 file
+`I386_RUNNER=qemu-i386 tests/seed/test.sh`. This runs the 80 file
 cases and checks 2,490 results in each of the two modes. The system
 call trace still needs native execution.
 

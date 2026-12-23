@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # check-all.sh -- the repository's checks in one run (about two minutes).
 #
-# The route: builder-hex0's built-in hex0 assembles seed/000-seed.hex0
-# and kaem-optional-seed; the seed compiles kaem, the tools and the first
-# tcc; live-bootstrap's pass1.kaem reaches its published tcc from there.
+# The route: builder-hex0's built-in hex0 assembles seed/000-seed.hex0.
+# The seed compiles kaem, the tools and the first tcc.
+# live-bootstrap's pass1.kaem reaches its published tcc from there.
 #
 # The seed (seed/SPEC.md 13.1)
 #   01  seed/build.sh: hex0-seed assembles seed/000-seed.hex0
-#       into the 1020-byte seed-forth pinned in tests/pins/seed.sha256;
+#       into the 950-byte seed-forth pinned in tests/pins/seed.sha256;
 #       tests/seed/asm-check.py:
 #       its comments equal GNU as, and llvm-mc where installed (needs as)
 #   02  tests/seed/test.sh: the seed's own cases; tests/reference.py
 #       computes the expected status and output again, in Python, for the
-#       cases that are arithmetic, stack or memory (46 of 76)
+#       cases that are arithmetic, stack or memory (48 of 80)
 #   03  the same cases under strace, each run's system calls checked
 #       (needs strace)
 # The Forth library and the compiler
@@ -59,7 +59,7 @@
 #       seed in a boot, and the result equals the host's
 #   15  tests/tinycc/one-boot-check.sh: the route itself.  A disk of
 #       sources and the stage 1 boot sector boots to live-bootstrap's published
-#       tcc; the 33 files the boot exports equal the pins, live-bootstrap's
+#       tcc; the 32 files the boot exports equal the pins, live-bootstrap's
 #       checksums and the host's seed
 #
 # Every step needs the host kernel's i386 (IA32) support, the
@@ -121,7 +121,7 @@ probed() {
 }
 
 need 01-seed as python3 && run "01-seed" sh -c \
-    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 1020 ] &&
+    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 950 ] &&
     sha256sum -c tests/pins/seed.sha256 && python3 tests/seed/asm-check.py'
 run "02-seed-tests" tests/seed/test.sh
 need 03-seed-strace strace python3 && run "03-seed-strace" tests/seed/test.sh --strace

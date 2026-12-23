@@ -5,7 +5,7 @@ Briefing for Claude Code sessions on forth-bootstrap.
 ## What this is
 
 One bootstrap route, in one boot of builder-hex0 from a disk of sources:
-the kernel's built-in hex0 assembles a 1,020-byte Forth
+the kernel's built-in hex0 assembles a 950-byte Forth
 (`seed/000-seed.hex0`); that Forth loads a library (`forth/`) and a C
 compiler written in Forth (`cc/`); the compiler builds kaem, eleven tools
 and tcc 0.9.26 with Mes libc (`tinycc/`); live-bootstrap's own
@@ -33,7 +33,7 @@ What the steps hold fixed:
   `tinycc/` leaves every hash as it is; a hash that moves is a changed
   compiler, and the commit that means it updates the line and says why.
 - The seed: the bytes of `seed/000-seed.hex0` are frozen (`seed-forth`
-  is `ddf07eb8…`).  Its comments change only to keep a path or a
+  is `1345d884…`).  Its comments change only to keep a path or a
   reference true; `seed/build.sh` strips them, so the image cannot move.
 - The gates: `tests/cc/gates/run-gates.sh`, 130 cases.  A die gate pins
   an error code and a line; a refusal is removed only with its gate and a
@@ -60,7 +60,8 @@ passes on a stale file.
   all pinned), so it is as small as that input allows: prefer deleting to
   adding, and add a refusal only for input the route can meet.
   `cc/README.md` lists the invalid programs it accepts.
-- The boot reads every repository file at its repository path under `/`.
+- The boot reads repository sources at their own paths under `/` except
+  for `/boot/start.fth`, the library and the first job joined by a newline.
   A file a seed run reads has to be on the disk
   (`tinycc/one-boot-disk.py`), and the run may make only the system
   calls builder-hex0 answers (`tests/tinycc/seed-check.sh` checks the

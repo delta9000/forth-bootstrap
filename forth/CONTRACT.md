@@ -157,7 +157,7 @@ definitions that depend on the machine:
 | `exit,` | | `ret,` |
 | `create` | the data area's address | `here 21 +` |
 | `defer-code-size` | | 35 = 18 + 7 + 7 + 3 |
-| `native!` | a jump over a word's first 5 bytes | `E9 rel32`. Every library word it is applied to is at least 10 bytes long (a call and a return); the seed's `key` and `find` are 31 and 50 bytes |
+| `native!` | a jump over a word's first 5 bytes | `E9 rel32`. Every library word it redirects is at least 10 bytes long (a call and a return). The seed's `key` and `find` occupy 26 and 42 bytes before the next header. |
 
 Before `c{ }` exists the library lays these bytes with decimal `N c,`;
 each such line carries the hex and the instruction as its comment, and
@@ -273,11 +273,11 @@ There is no buffered `key`: input is section 6's, in Forth.
 A search of every `.fth` file in the repository for `c{`, `code:`,
 `native!`, runs of `N c,` and `syscall6` finds host code in
 `forth/010-lib.fth` and `forth/020-cc-arena.fth` and in no other file
-the route loads **[measured]** (all 33 tracked `.fth` files; none is
-under `vendor/`). The other hits are these. `c,` lays data, not code, in
-`forth/020-cc-arena.fth` (the text of `cc-die`'s message),
-`cc/050-cc-lex.fth` (the keyword table), `tinycc/jobs/tool.fth` (the NUL
-after a path) and three test files. `cc/030-cc-io.fth` names `c{` and
+the route loads **[measured]** (34 `.fth` files outside `vendor/`).
+`c,` lays data in `forth/020-cc-arena.fth` (the text of `cc-die`'s
+message), `cc/050-cc-lex.fth` (the keyword table), `tinycc/jobs/tool.fth`
+and `tinycc/jobs/build-kaem.fth` (the NUL after a path), and three test
+files. `cc/030-cc-io.fth` names `c{` and
 `code:` in comments only. `tests/seed/boot.fth`, which is seed-level
 Forth and not on the route, calls `syscall6` itself for `write`, `brk`,
 `open` and `read`.
@@ -315,8 +315,10 @@ File rules the host keeps on builder-hex0 (P§5):
   file can grow without overwriting its neighbour. The drivers already
   write the output in one loop at the end;
 - every C file is closed when it has been read, and every included
-  Forth file when it ends; the Forth files still being read at exit
-  (three in a compile) stay open. A process has 448 descriptor slots and
+  Forth file when it ends. The Forth files still being read at exit
+  stay open. A compile normally leaves three open (library, job and
+  driver). The first boot job shares a file with the library, so it
+  leaves two open. A process has 448 descriptor slots and
   the kernel does not check the bound (B2:98, 1077-1085). A first-tcc
   compile makes 980 `open` calls **[measured]** (section 9) and has at
   most 4 files open at once (the highest descriptor it is given is 6).
@@ -355,18 +357,16 @@ Properties:
 
 ## 6. Input
 
-The seed reads one file, the one named by its first
-argument, and exposes two cells: INPUT, the descriptor `key` reads, and
-ARGV, where the kernel left the argument pointers (SPEC 3.3). The
-library builds the rest. The command line of every run is
+The seed opens the file named by its first argument. INPUT holds the
+descriptor `key` reads and ARGV points to the kernel's argument pointers
+(SPEC 3.3). The library builds the rest. On the host a compile starts with
 
     seed-forth forth/010-lib.fth JOB [ARG ...]
 
-Why one name and an `include` in the library, not several names read by
-the seed: the seed then needs no loop over its arguments and no rule for
-which arguments are files, and the arguments after JOB are free to carry
-names (section 6.5). The cost in the seed is two stores at entry and a
-`key` that fetches its descriptor from memory.
+The library opens JOB and leaves the arguments after it for the job
+(section 6.5). The seed needs just two stores at entry and a `key` that
+fetches its descriptor from memory. In the boot the library and the
+first job share one file, `/boot/start.fth` (section 7.2).
 
 ### 6.1 The words
 
@@ -413,9 +413,10 @@ run takes 0.74 s, 0.06 s of it system time. No buffer is kept.
 
 ### 6.3 The library's last line
 
-After its last definition the library runs `include-job`: `2 arg`, and
-if that is not 0, `included`. So JOB is read next, and when JOB ends the library
-file ends, which is the end of input.
+The library ends with `include-job`. If `2 arg` is nonzero, `included`
+opens the file it names. When that file ends, reading resumes after
+`include-job`. This is the end of `forth/010-lib.fth` on the host and
+the start of `tinycc/jobs/build-kaem.fth` in the boot.
 
 ### 6.4 C source by name
 
@@ -433,134 +434,133 @@ The compiler then sees the listed files one after another with nothing
 between them, as one translation unit. Quoted `#include` lines resolve
 beside the path given to `cc-prep-source-name`.
 
-### 6.5 The two jobs
+### 6.5 Jobs named on the command line
 
-Two small files, each read as JOB.
+Both jobs load `forth/layers.fth` and take the output path from
+argument 3. The host and the boot use the same drivers.
 
-`tinycc/jobs/tcc-first.fth`, run as
-`… tcc-first.fth OUT SOURCE INCLUDE INCLUDE-LINUX`:
-`include forth/layers.fth`; define `tcc-output` as argument 3; give
-SOURCE to `cc-prep-source-name` and the two include paths to
-`cc-prep-add-include`, each with its length; list SOURCE as the one
-input file; `include tinycc/tcc-compile.fth`. The driver names no file,
-so the boot's paths can differ from the host's (section 7.3).
+    … tinycc/jobs/tcc-first.fth OUT SOURCE INCLUDE INCLUDE-LINUX
 
-`tinycc/jobs/tool.fth`, run as `… tool.fth OUT SOURCE [SOURCE ...]`:
-`include forth/layers.fth`; define `tool-output` as argument 3 and
-`tool-source` as the last argument, and give that one and its length to
-`cc-prep-source-name`; list `tinycc/m2libc-native.c` and then each
-SOURCE as input files; `include tinycc/tool-compile.fth`. Several SOURCE
-arguments are for kaem: `tinycc/m2libc-kaem.c` (section 7.4) and its
-three files, which M2-Planet also compiles as one unit
+This job defines `tcc-output` and gives SOURCE to `cc-prep-source-name` and
+the two include paths to `cc-prep-add-include`, each with its length.
+It lists SOURCE as the one input file and loads `tinycc/tcc-compile.fth`.
+
+    … tinycc/jobs/tool.fth OUT SOURCE [SOURCE ...]
+
+This job defines `tool-output` and gives the last SOURCE (`tool-source`)
+and its length to `cc-prep-source-name`. It lists `tinycc/m2libc-native.c`
+followed by each SOURCE and loads `tinycc/tool-compile.fth`. On the host
+the kaem build passes four SOURCE arguments, the shim and kaem's three
+files (section 7.4). M2-Planet also compiles the three files as one unit
 (`vendor/stage0-posix/x86/mescc-tools-mini-kaem.kaem:254-273`).
 
-The compiler's output does not depend on these strings **[measured]**
-on this tree: the first tcc has its pinned bytes with its sources copied
-to another directory and named by absolute paths, and `sha256sum` has
-its pinned bytes when its source is named by an absolute path of 85
-bytes. The boot (section 7.3) is the same test on every run of step 15.
+**[measured]** The runs recorded in `d8e8fee` kept the first tcc's
+pinned bytes with its sources copied to another directory and named by
+absolute paths. `sha256sum` also kept its pinned bytes with an absolute
+source path of 85 bytes. Step 15 checks path independence in the boot
+(section 7.3).
 
 ## 7. The boot
 
-`tinycc/one-boot-disk.py` writes this disk and
-`tests/tinycc/one-boot-check.sh` boots it and compares what it exports.
-**[measured]** The boot takes 25 s and reaches every pinned and
-published hash (section 9): four runs of the check, each reporting 25 s
-in whole seconds from starting QEMU to its exit, with KVM and `-smp 1`
-on a Ryzen 7 9700X. Nothing on the disk is built on the host
-except builder-hex0's stage 1.
+`tinycc/one-boot-disk.py` writes the disk. Only builder-hex0's stage 1
+comes preassembled. The kernel's built-in `hex0` assembles the 950-byte
+seed. The seed builds kaem, which runs the rest of the build.
+`tests/tinycc/one-boot-check.sh` boots the disk and compares all 32
+exports (section 9).
 
 ### 7.1 The disk
 
-builder-hex0's stage 1, its stage-2 hex0 source, zeros to sector
-175, then the stream. The stream is what builder-hex0's shell reads
-(B2:2621-2653): `src N PATH` lines with N bytes of file, and commands.
+The disk starts with builder-hex0's stage 1, its stage-2 hex0 source
+and zeros up to sector 175. There the shell reads a stream of files
+and commands (B2:2621-2653). Each `src N PATH` line precedes N bytes
+of file data.
 
-- `src 0 DIR` for every directory, each level before the ones below it:
-  `open` with `O_CREAT` fails when the parent has no entry (P§5).
-- Files. Those of the repository are at their repository paths under
-  `/`, so that the relative names in the Forth and C files resolve from
-  the working directory `/`. (The boot A log in
-  `tests/builder-hex0/README.md` has a relative `open` with `O_CREAT`
-  from `/` succeeding; a relative read-only `open` was not probed, and
-  the boot itself is the evidence for it.)
-  - `seed/000-seed.hex0` and
-    `vendor/stage0-posix/x86/kaem-minimal.hex0`;
-  - `forth/010-lib.fth`, `forth/layers.fth` and the files it lists, the
-    two drivers and the two jobs;
-  - the C the seed compiles: the trees `vendor/stage0-posix/M2libc/`
-    and `vendor/mescc-tools/Kaem/`, nine files of
-    `vendor/stage0-posix/mescc-tools-extra/` (the seven stock tools,
-    `ungz.c` and `untar.c`),
-    `vendor/mescc-tools/M2libc/bootstrappable.*`,
-    `tinycc/m2libc-native.c`, `tinycc/m2libc-kaem.c`,
-    `tinycc/direct-input.c`,
-    `tinycc/mes-libc.c`, `tinycc/mes-libc-native.c`, and the four files
-    of `tinycc/tools/` that patch `ungz.c` and `untar.c`;
-  - `tinycc/hex0-export.c`, which the first tcc compiles;
-  - the three archives of `tinycc/SOURCES` and their checksum file,
-    under `/external/`;
-  - the two scripts below, `/boot/seed.kaem` and `/kaem.run`, which the
-    disk writer generates.
-- Then three commands:
+The writer emits `src 0 DIR` for each directory, parents before children.
+`open` with `O_CREAT` fails when the parent has no entry (P§5). The
+boot A probe in P§5 tested a relative `open` with `O_CREAT`. The boot
+itself exercises read-only `open` on relative paths from `/`. The
+writer copies these files at their repository paths under `/`.
 
-      hex0 /seed/000-seed.hex0 /seed-forth
-      hex0 /vendor/stage0-posix/x86/kaem-minimal.hex0 /kaem-optional-seed
-      /kaem-optional-seed /boot/seed.kaem
+- `seed/000-seed.hex0`, `forth/layers.fth` and the files it lists,
+  the two drivers and the two jobs of section 6.5.
+- The trees `vendor/stage0-posix/M2libc/` and `vendor/mescc-tools/Kaem/`,
+  nine files of `vendor/stage0-posix/mescc-tools-extra/` (the seven stock
+  tools, `ungz.c` and `untar.c`) and `vendor/mescc-tools/M2libc/bootstrappable.*`.
+- `tinycc/m2libc-native.c`, `tinycc/m2libc-kaem.c`, `tinycc/direct-input.c`,
+  `tinycc/mes-libc.c`, `tinycc/mes-libc-native.c` and the four files of
+  `tinycc/tools/` that patch `ungz.c` and `untar.c`.
+- `tinycc/hex0-export.c`, which the first tcc compiles.
 
-  and the zero byte that ends the stream.
+The writer adds the three archives of `tinycc/SOURCES` and their
+checksum file under `/external/`, then the two files it generates,
+`/boot/start.fth` and `/kaem.run`. Three commands and a zero byte end
+the stream.
 
-The built-in `hex0` takes exactly this form: after the `h` it skips four
-characters, reads the source name up to a space and the output name up to
-a newline (B2:2245-2283), and creates the output (B2:2295). A command's
-first letter selects it: `s` is `src`, `h` is `hex0`, `f` is `flush`
-(B2:2626-2644), so every program path starts with `/`. The shell passes a
-program exactly one argument (B2:2439-2457).
+    hex0 /seed/000-seed.hex0 /seed-forth
+    /seed-forth /boot/start.fth
+    /x86/bin/kaem --verbose
 
-### 7.2 `/boot/seed.kaem`, run by kaem-optional-seed
+The first letter selects a built-in command (`s` for `src`, `h` for
+`hex0`, `f` for `flush`, B2:2626-2644), so program paths start with
+`/`. After the `h`, `hex0` skips four characters, reads the source name
+up to a space and the output name up to a newline (B2:2245-2283), and
+creates the output (B2:2295). For a program the shell takes everything
+after the first space up to the newline as one argument (B2:2439-2457).
+It goes on to the next command without checking the exit status
+(B2:2651-2653). Both programs MUST exist when the shell starts them.
+An `execve` of a missing file stops the machine (P§4).
 
-kaem-optional-seed (`vendor/stage0-posix/x86/kaem-minimal.hex0`) runs
-plain commands: tokens split at spaces, tabs and newlines, `#` comments,
-no variables, no `cd`, no search path, and it stops when a command's
-status is not 0. It does not check that a program exists, and `execve` of
-a missing file stops the machine (P§4), so every path in this script
-MUST be on the disk or made by an earlier line. Two lines:
+### 7.2 `/boot/start.fth` builds kaem
 
-    /seed-forth /forth/010-lib.fth /tinycc/jobs/tool.fth /x86/bin/kaem /tinycc/m2libc-kaem.c /vendor/mescc-tools/Kaem/variable.c /vendor/mescc-tools/Kaem/kaem_globals.c /vendor/mescc-tools/Kaem/kaem.c
-    /x86/bin/kaem --verbose --strict --file /kaem.run
+The disk carries one copy of the library. The writer joins
+`forth/010-lib.fth`, a newline and `tinycc/jobs/build-kaem.fth` to make
+`/boot/start.fth`. On the shell's one-argument invocation, `argc` is 2
+and `2 arg` reads the terminating zero (P§4). The library's `include-job`
+therefore opens nothing. The interpreter reads straight on into the
+appended job.
 
-Each argument is under 255 bytes (P§4).
+The job loads `forth/layers.fth` and defines `tool-output` as the address
+of the string `/x86/bin/kaem`. It lists the same five C inputs in the
+same order as the host (section 7.4). The two shims come first, then
+`variable.c`, `kaem_globals.c` and `kaem.c` in `vendor/mescc-tools/Kaem/`.
+The last path sets the directory for quoted includes. The usual
+`tinycc/tool-compile.fth` driver writes the executable and exits.
 
-### 7.3 `/kaem.run`, run by the full kaem
+In the next 14 seed runs kaem passes `/boot/start.fth` followed by a
+job and its arguments (section 6.5). Now `2 arg` names the job, so
+`include-job` opens it. Both drivers call `bye` when done. If a job
+reaches end of file and returns, the appended text starts by defining
+and running `boot-only`. This guard sees the nonzero `2 arg` and calls
+`bye` before the kaem build can run again.
 
-**The working directory decides the order.** On builder-hex0 the root
-has no entry: `chdir("/")` and `chdir("..")` fail, so a process that
-leaves `/` cannot return (P§5). A program inherits the directory of the
-one that starts it (read: `execve` copies it, B2:1698-1707). Every
-relative path in the Forth files, from `include forth/layers.fth` on, is
-relative to `/`. So every seed run MUST come before kaem's first
-`cd`, and nothing before that point may need a `cd`. live-bootstrap's
-text does `cd`; it comes last.
+### 7.3 `/kaem.run`, run by kaem
 
-With variables and a search path, in this order:
+The shell starts kaem in `/` with its one argument, `--verbose`.
+kaem defaults to strict mode and opens `kaem.run` in that directory
+(`vendor/mescc-tools/Kaem/kaem.c:1338-1341`). Its own commands can
+pass several arguments, each at most 255 bytes (P§4).
 
-1. The eleven tools, each one seed run of `tool.fth`, in
-   `tinycc/build-tools.sh`'s order, which the sources force:
-   `simple-patch.c` and `checksum-transcriber.c` are not on the disk but
-   inside live-bootstrap's archive. So: the seven whose sources are on
-   the disk (`catm`, `sha256sum`, `mkdir`, `cp`, `chmod`, `rm`, `match`),
-   and `ungz` and `untar` from stage0-posix's sources as published, to
-   `/boot/`; the three archives are checked; the stock pair unpacks
-   live-bootstrap's archive in `/`; `simple-patch` is compiled from it and
-   applies the two patches of `tinycc/tools/` to copies of `ungz.c` and
-   `untar.c`; the patched `ungz` and `untar` are compiled and unpack the
-   archive again, over the first copy; `checksum-transcriber` is
-   compiled.
+**Every seed run MUST precede kaem's first `cd`.** On builder-hex0
+the root has no entry. Both `chdir("/")` and `chdir("..")` fail, so a
+process that leaves `/` cannot return (P§5). A program inherits the
+directory of the one that starts it (B2:1698-1707). Forth resolves
+paths like `include forth/layers.fth` from `/`. The disk writer checks
+the order when it generates `/kaem.run`.
+
+1. The script follows `tinycc/build-tools.sh`'s order, with one seed
+   run of `tool.fth` per compile. It builds `catm`, `sha256sum`, `mkdir`,
+   `cp`, `chmod`, `rm` and `match` in `/x86/bin/` and stock `ungz` and
+   `untar` in `/boot/`. After the three archive checks, the stock pair
+   unpacks live-bootstrap's archive in `/`. The seed builds
+   `simple-patch` from the archive. This tool applies the patches in
+   `tinycc/tools/` to copies of `ungz.c` and `untar.c`. The seed builds
+   the patched pair. After they unpack the archive again, the seed
+   builds `checksum-transcriber` from it.
 2. The stock `untar` reads only a 100-byte name, so it leaves the
    archive's 200 long-named entries in `/` under their last components
    (`tinycc/README.md`, "Source preparation"). The disk writer checks
    that none of them has the name of a directory in `/`. The second
-   unpacking puts them where they belong; builder-hex0 keeps the newer
+   unpacking puts them where they belong. builder-hex0 keeps the newer
    file of a name.
 3. The first tcc's sources are prepared **in `/`**. `untar` unpacks into
    the working directory and has no option for another
@@ -579,26 +579,28 @@ With variables and a search path, in this order:
    `/mes-0.28/include/linux/x86` as its arguments, writes the first tcc.
    Five `cp` commands then put the step's own files from the unpacked
    archive where `pass1.kaem` reads them.
-5. live-bootstrap's text, with its `cd` lines: of
-   `steps/mes-0.28/pass1.kaem` the unpacking and the header install, and
-   `steps/tcc-0.9.26/pass1.kaem` from "# Vars" to "# Checksums" without
-   the two MesCC commands and the `cp` and `chmod` that install their
-   tcc-mes. It unpacks both archives again, at its own paths. Two things
-   of ours stand in it before "# Install": six `cp` commands that keep
-   what tcc-mes made under `/first`, and the compile of `hex0-export` by
-   tcc-mes.
-6. `hex0-export /dev/hda` with the 33 files the host compares,
-   including `/seed-forth`, `/kaem-optional-seed`, `/x86/bin/kaem`,
-   the eleven tools and the stock `ungz` and `untar`.
+5. Now kaem can change directory. It runs live-bootstrap's unpacking
+   and header install from `steps/mes-0.28/pass1.kaem`, then
+   `steps/tcc-0.9.26/pass1.kaem` from "# Vars" to "# Checksums".
+   The writer omits the two MesCC commands and the `cp` and `chmod`
+   that install their tcc-mes. It adds six `cp` commands before
+   "# Install" to save tcc-mes's outputs under `/first`, and one
+   command for tcc-mes to compile `hex0-export`.
+6. `hex0-export /dev/hda` writes the 32 files in `export.list`. These
+   are `/seed-forth`, `/x86/bin/kaem`, the eleven tools, the stock
+   `ungz` and `untar`, the ten paths in live-bootstrap's checksum list,
+   the six copies under `/first` and `/usr/bin/hex0-export`.
 
-The paths the seed is given in the boot are not the host's: absolute
-source names in `/boot/seed.kaem`, and the first tcc's sources in `/`.
-The outputs are the same bytes all the same **[measured]** (section 6.5).
+The host checks the assembled seed against its own `seed-forth` and
+the compiled files against the pins and published hashes (section 9).
+This checks that the paths used in the boot, including the first tcc's
+sources in `/`, leave the output bytes unchanged.
 
-Process depth is four: the shell, kaem-optional-seed, kaem, and the seed
-or a tool. builder-hex0 has 16 process slots (B2:83). A seed run under
-kaem needs 32 MiB of image and 14 MiB of break, well inside the 670 MB
-process area, and kaem is saved meanwhile in the area above 0x30000000.
+The shell starts the first seed run directly. Later seed runs take
+three process slots including the shell and kaem. builder-hex0 has
+16 slots (B2:83). The seed needs 32 MiB of image and 14 MiB of break,
+well inside the 670 MB process area. The kernel saves kaem in the area
+above 0x30000000 while its child runs.
 
 ### 7.4 kaem, compiled by the Forth compiler
 
@@ -644,12 +646,12 @@ no other program:
 Two things follow on builder-hex0:
 
 - When the guard refuses, kaem's child calls `_exit` (`kaem.c:1101`)
-  without having run `execve`. builder-hex0 then never resumes the
-  parent; control returns to its shell (P§3, measured with the program
-  started by the shell; under kaem-optional-seed, as in the one boot, it
-  was not measured). The stream ends there, so
-  the boot stops with "Build finished" and no export, which the check
-  reports. It does not hang, as a real `execve` of a missing file would.
+  without having run `execve`. builder-hex0 returns control to its shell
+  and never resumes kaem (P§3). The second test boot exercises this
+  with kaem started directly by the shell, as in section 7.1. In the
+  one boot a refusal before export would leave the shell at the zero
+  byte. It would print "Build finished" and the check would find no
+  export.
 - `fork` saves kaem's memory up to its break (P§3). The entry stub of
   every compiled program already raises the break over the bss
   (`cc/117-cc-native-program.fth`, `cc-native-entry`), and M2libc's `malloc` takes its memory
@@ -665,11 +667,10 @@ compiled with Mes's libc.
 
 - Buffered input: one `read` per byte is enough (section 6.2).
 - Inline `*` and `/`, or any speed-up that is not in section 4.
-- Particular dictionary addresses, sizes or a particular HERE. The
-  output does not depend on them **[measured]** on this tree: with an
-  extra word defined after the library and 12,347 extra bytes allotted
-  after `cc/030-cc-io.fth` (a scratch copy of `forth/layers.fth`), the
-  first tcc keeps its hash.
+- Particular dictionary addresses, sizes or a particular HERE. In the
+  run recorded in `d8e8fee`, the first tcc kept its hash with an extra
+  word defined after the library and 12,347 extra bytes allotted after
+  `cc/030-cc-io.fth` in a scratch copy of `forth/layers.fth` **[measured]**.
 - A general `mmap` replacement: three requests, all served by
   `brk-alloc`.
 - Freeing memory, closing the top-level file, or reclaiming the include
@@ -716,16 +717,21 @@ tag `experiments-2026-11-21` compiling the same sources; this host
 reproduced them, and since that host left the branch they are fixed
 values with step 10 behind them.
 
-**[measured]** with the earlier eight-byte links, at `591b2df` (1,191 bytes,
-`b5f70ffb…`): `tests/tinycc/seed-check.sh` passes on Linux, and the one
-boot exports 33 files that all compare equal: the two programs the
-built-in `hex0` assembled (the seed as hex0-seed assembles it on the
-host; kaem-optional-seed as stage0-posix publishes it, `545f8953…`),
-kaem, the eleven tools, the stock `ungz` and `untar` and the first tcc
-as the seed builds them on Linux, and live-bootstrap's `tcc-boot1`,
-`tcc` and libraries. kaem-optional-seed starts the seed there with the
-program's name and seven arguments, and under kaem the seed runs four
-processes deep.
+**Earlier boot measurements.** At `591b2df` the seed had eight-byte
+links (1,191 bytes, `b5f70ffb…`). `tests/tinycc/seed-check.sh` passed
+on Linux, and all 33 exports of that boot compared equal **[measured]**.
+The built-in `hex0` assembled both the seed, matching the host's
+hex0-seed output, and kaem-optional-seed, matching stage0-posix's
+published `545f8953…`. The latter started the seed with the program's
+name and seven arguments. Subsequent seed runs under kaem were four
+processes deep. The compiled programs matched their Linux builds and
+the boot reached live-bootstrap's published `tcc-boot1`, `tcc` and
+libraries.
+
+The timing recorded in `0441809` also belongs to that earlier route.
+Four runs of the check reached every pinned and published hash and
+each reported 25 s in whole seconds from starting QEMU to its exit
+with KVM and `-smp 1` on a Ryzen 7 9700X **[measured]**.
 
 **[measured]** at commit `712024a`, on Linux 7.3.4 through its
 IA32 support, on a Ryzen 7 9700X:
@@ -765,10 +771,11 @@ What no check above exercises:
   without it: when the low halves borrow, the low half of the difference
   is at least 2^32 - 97, never below the count, and the second `sbb`
   alone decides the rest. No vector can tell the two apart.
-- the guard's refusal inside the one boot. Its scripts name no missing
-  program; `tests/tinycc/kaem-boot-check.sh` has the refusal alone.
-  kaem-optional-seed has no guard at all: a wrong path in
-  `/boot/seed.kaem` stops the machine, and the check's timeout ends it.
+- the `execve` guard's refusal inside the one boot. Its script names
+  no missing program. `tests/tinycc/kaem-boot-check.sh` exercises the
+  refusal separately. The shell's own launches of `/seed-forth` and
+  `/x86/bin/kaem` have no guard. If either file is missing, the machine
+  stops (P§4) and the check times out.
 - a dictionary that outgrows the 32 MiB image. Nothing checks HERE
   against the image's end; the measurement above left 23.08 MiB.
 - `forth/test-010-lib.fth` ends by exiting with its verdict, so a run
@@ -780,9 +787,10 @@ What no check above exercises:
 
 - **The three process calls** are in a file listed only for kaem,
   `tinycc/m2libc-kaem.c`, so the eleven tools are compiled without them.
-- **The drivers name no file.** The paths of a compile come from the
-  command line, through the two jobs of section 6.5, so the host and the
-  boot run the same drivers with different paths.
+- **The jobs supply the input and output paths.** The two jobs of
+  section 6.5 take them from the command line. The first boot job
+  (section 7.2) supplies them in Forth. Both routes use the same
+  drivers and the same seed calling convention.
 - **`native!` is in the library.** Section 6.2 needs it before
   `forth/020-cc-arena.fth` loads. It is the only place where the
   library, not 020, patches a seed word.

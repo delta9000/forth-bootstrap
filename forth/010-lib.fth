@@ -659,13 +659,12 @@ immediate
 : c{  c,-xt hex{ ; immediate
 
 \ ===== Patching a word, memory, input by file name =====
-\ The seed runs on builder-hex0 as well as Linux
-\ (tests/builder-hex0/README.md).  There descriptor 0 is the boot disk's
-\ command stream, and mmap answers 0.  So the seed reads the file its
-\ first argument names, which is this one, and leaves the rest to these
-\ words: memory comes from brk, and further input from files opened by
-\ name.  The command line of every run is
+\ On builder-hex0 descriptor 0 is the boot disk's command stream.
+\ The seed reads the file named by its first argument.  On Linux use
 \     seed-forth forth/010-lib.fth JOB [ARG ...]
+\ In the boot, /boot/start.fth contains this library followed by the
+\ job that builds kaem.  Later runs name a job as argument 2.
+\ Memory comes from brk because builder-hex0's mmap returns 0.
 
 \ native! ( old new -- )  Make the word whose code is at old run new's code
 \ from now on, for every caller already compiled: old's first five bytes
@@ -760,8 +759,7 @@ variable key-byte
 \ file-key is all it takes.
 ' key ' file-key native!
 
-\ include-job ( -- )  Go on with the file the second argument names, if
-\ there is one.  This is the library's last line: when the job ends, so
-\ does this file, and the run.
+\ include-job ( -- )  Read the file named by the second argument.
+\ With no second argument, keep reading the current file.
 : include-job  2 arg dup if, included exit, then, drop ;
 include-job

@@ -1,29 +1,38 @@
 # forth-bootstrap
 
-forth-bootstrap builds a C compiler from hex0 source alone, with as little
-hand-written code as it can manage, and checks the result against binaries
-that other people built by a different path.
+A **950-byte Forth** runs a C compiler written in Forth. In one boot
+it builds the command runner, eleven tools and the first TinyCC.
+The build continues until TinyCC and its libraries match the bytes
+published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
 
 The host puts one executable on the initial disk, the 512-byte boot
-sector of live-bootstrap's builder-hex0. It assembles the kernel's second
-stage from hex0. The kernel's built-in assembler then reads two more
-hex0 sources, a 1,020-byte i386 Forth (`seed/000-seed.hex0`) and
-stage0-posix's kaem-optional-seed. A C compiler written in that Forth
-compiles kaem, eleven small tools, and
-TinyCC 0.9.26 (janneke's bootstrappable fork, the source live-bootstrap's
-own `tcc-0.9.26` step builds) together with GNU Mes's C library.  That tcc
-takes the place of the copy MesCC would build, and live-bootstrap's step
-runs on from there, in the same boot.  The first two compilers,
-`tcc-mes` and `tcc-boot0`, have this route's own hashes. The other
-eight files in live-bootstrap's published comparison match, including
-`tcc-boot1` and `/usr/bin/tcc` (`b9dce87d…`). Live-bootstrap reaches
-them through M2-Planet and MesCC. This route uses neither compiler.
+sector of builder-hex0. It assembles the rest of the kernel from hex0
+text. The kernel's built-in `hex0` then assembles `seed/000-seed.hex0`
+into `/seed-forth`. The shell needs just three commands.
+
+```text
+hex0 /seed/000-seed.hex0 /seed-forth
+/seed-forth /boot/start.fth
+/x86/bin/kaem --verbose
+```
+
+The second command creates the executable used by the third. The
+[disk writer](tinycc/one-boot-disk.py) joins the Forth library and a
+[short job](tinycc/jobs/build-kaem.fth) in `/boot/start.fth`. The job
+loads the compiler and builds kaem from C.
+Kaem reads `/kaem.run` and starts the seed again for each tool and
+for TinyCC 0.9.26 (janneke's bootstrappable fork) with GNU Mes's C
+library. Live-bootstrap's own step continues from that first TinyCC.
+
+The first two compilers, `tcc-mes` and `tcc-boot0`, have this route's
+own hashes. The other eight files in live-bootstrap's published
+comparison match, including `tcc-boot1` and `/usr/bin/tcc` (`b9dce87d…`).
+Live-bootstrap reaches them through M2-Planet and MesCC. This route
+uses neither compiler.
 
 ```
 builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
- ├─ hex0  seed/000-seed.hex0       ->  /seed-forth          (1,020 bytes)
- ├─ hex0  kaem-minimal.hex0        ->  /kaem-optional-seed
- └─ seed-forth
+ └─ hex0  seed/000-seed.hex0       ->  /seed-forth          (950 bytes)
      └─ Forth library (forth/010-lib.fth, 020-cc-arena.fth)
          └─ C compiler in Forth (cc/030 to 119)
              ├─ kaem, sha256sum, ungz, untar, simple-patch, ... against M2libc
@@ -33,10 +42,12 @@ builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
                     tcc-boot1, tcc     (live-bootstrap's published digests)
 ```
 
-The [seed](seed/README.md#what-fits-in-one-kib) fits in one KiB,
-including its ELF headers. It has 21 words and computes on 64-bit
-cells. The 512-byte boot sector, kernel, command runner, Forth library
-and compiler are separate inputs.
+The [seed](seed/README.md#what-fits-in-one-kib) has 21 words and
+64-bit cells. Its 950 bytes include the ELF headers. At `68d4fb5`
+the kernel assembled a 1,020-byte Forth and a separate 632-byte
+command runner. Starting Forth directly brings **1,652 bytes down
+to 950** for the programs the kernel assembles. This count excludes
+both kernel stages, the Forth sources and the C inputs.
 
 Why it is built this way:
 
@@ -74,9 +85,9 @@ book.
 |---|---|
 | builder-hex0's stage 1, 512 bytes, assembled from its hex0 source by `hex0-seed` on the host | the boot sector; it assembles builder-hex0's stage 2 from the hex0 text on the disk |
 | builder-hex0's source, at live-bootstrap's pinned commit | the kernel everything runs on, and its built-in `hex0` |
-| this repository's sources | the seed, the Forth, the C compiler, the C shims, the jobs and the two scripts the boot runs; read them |
+| this repository's sources | the seed, the Forth, the C compiler, the C shims, the jobs and the build script |
 | the archives in `tinycc/SOURCES` | tcc, Mes and live-bootstrap as released, sha256-pinned and checked again in the boot |
-| `vendor/` sources (kaem-minimal, kaem, mescc-tools-extra, M2libc) | assembled or compiled in the boot; no binary from them is on the disk |
+| `vendor/` sources (kaem, mescc-tools-extra, M2libc) | compiled in the boot; no binary from them is on the disk |
 | QEMU, KVM and the CPU | run builder-hex0 |
 | host `python3`, `bash`, `hex0-seed` | write the disk image, assemble stage 1, read the drive back and compare hashes.  They put no program but stage 1 on the disk |
 | host `gcc -m32`, GNU `as`, `llvm-mc`, `strace`, `bwrap` | checks only: references to compare against and traces.  None of their output is used |
@@ -144,16 +155,16 @@ builds makes the pinned `tcc-boot0` every time, and steps 10 and 15 check
 that.  The ones to start with:
 
 ```sh
-seed/build.sh                       # seed-forth, 1,020 bytes
+seed/build.sh                       # seed-forth, 950 bytes
 tinycc/build-first-tcc.sh           # the seed builds the tools and the first tcc on the host
 tests/tinycc/junction-check.sh           # live-bootstrap's step from that tcc, in a sandbox
 tests/tinycc/one-boot-check.sh      # the route: one boot of builder-hex0 from sources
 ```
 
-The last prints, after a boot of 25 s (QEMU with KVM, `-smp 1`):
+A successful boot ends with the following check.
 
 ```
-one-boot-check: OK, 33 files; live-bootstrap's published tcc-0.9.26 reached on builder-hex0
+one-boot-check: OK, 32 files; live-bootstrap's published tcc-0.9.26 reached on builder-hex0
   in one boot from sources with only stage 1 preassembled
 ```
 

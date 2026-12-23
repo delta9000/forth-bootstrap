@@ -10,10 +10,9 @@ Run from the repository root.  OUT is a directory; STAGE1 is builder-hex0's
 stage 1 as hex0-seed assembled it.  forth/CONTRACT.md, section 7, is
 the design.  Writes into OUT:
 
-seed.kaem  /boot/seed.kaem, the two commands kaem-optional-seed runs: the
-    seed compiles kaem, and that kaem runs /kaem.run.  kaem-optional-seed
-    knows no variables, no search path and no cd, and does not check that
-    a program is there, so both lines are complete paths.
+start.fth  /boot/start.fth, the library followed by the job that builds
+    kaem.  The shell can pass only one argument to the seed.  Later runs
+    use this same library with a second argument naming their own job.
 
 one-boot.kaem  /kaem.run, in this order:
       live-bootstrap's variables (steps/env, seed/seed.kaem);
@@ -41,10 +40,8 @@ one-boot.list  what follows builder-hex0's two stages on the disk,
         d PATH        a directory: "src 0 PATH"
         f PATH NAME   the host's file PATH as "src SIZE NAME" and its bytes
         x LINE        LINE itself, a command for builder-hex0's shell
-    Every file the boot reads from the repository is at its repository
-    path under /.  The three commands: the built-in hex0 assembles the
-    seed and kaem-optional-seed from their sources, and kaem-optional-seed
-    runs /boot/seed.kaem.
+    The built-in hex0 assembles the seed.  The seed compiles kaem,
+    which runs /kaem.run by default.
 
 distfiles.SHA256SUM  tinycc/SOURCES with the archives' paths in the boot.
 
@@ -66,7 +63,7 @@ ARCHIVES = ["tcc-0.9.26.tar.gz", "mes-0.28.tar.gz", f"{LB}.tar.gz"]
 MESCC = "${MES} --no-auto-compile -e main ${BINDIR}/mescc.scm -- \\"
 X = "vendor/stage0-posix/mescc-tools-extra"
 KAEM = "vendor/mescc-tools/Kaem"
-LIB = "/forth/010-lib.fth"
+LIB = "/boot/start.fth"
 TOOL = f"/seed-forth {LIB} /tinycc/jobs/tool.fth"
 STOCK = ["catm", "sha256sum", "mkdir", "cp", "chmod", "rm", "match"]
 PATCHED = [("ungz", "ungz-unsigned-bytes"), ("untar", "untar-ustar-prefix")]
@@ -81,7 +78,7 @@ EXPORT = (["/usr/bin/tcc-mes", "/usr/bin/tcc-boot0", "/usr/bin/tcc-boot1", "/usr
            "/usr/lib/mes/libc.a", "/usr/lib/mes/libgetopt.a", "/usr/lib/mes/crt1.o",
            "/usr/lib/mes/crti.o", "/usr/lib/mes/crtn.o", "/usr/lib/mes/tcc/libtcc1.a"]
           + [f"/first/{os.path.basename(f)}" for f in FIRST]
-          + ["/usr/bin/hex0-export", "/seed-forth", "/kaem-optional-seed", "/x86/bin/kaem",
+          + ["/usr/bin/hex0-export", "/seed-forth", "/x86/bin/kaem",
              "/boot/ungz", "/boot/untar"]
           + [f"/x86/bin/{t}" for t in TOOLS])
 # seed.kaem's mkdir -p makes the first nine; the next seven are where
@@ -103,13 +100,6 @@ def cut(text, start, stop):
     assert text.count(start) == 1, f"'{start}' occurs {text.count(start)} times"
     i = text.index(start)
     return text[i:text.index(stop, i)]
-
-
-def seed_kaem():
-    """/boot/seed.kaem: kaem, by the seed, and the rest of the boot by it."""
-    return (f"{TOOL} /x86/bin/kaem /tinycc/m2libc-kaem.c "
-            f"/{KAEM}/variable.c /{KAEM}/kaem_globals.c /{KAEM}/kaem.c\n"
-            "/x86/bin/kaem --verbose --strict --file /kaem.run\n")
 
 
 def seed_runs():
@@ -213,8 +203,7 @@ def tree(root):
 
 def repository_files():
     """What the boot reads from the repository, each at its own path."""
-    files = ["seed/000-seed.hex0", "vendor/stage0-posix/x86/kaem-minimal.hex0",
-             "forth/010-lib.fth", "forth/layers.fth"]
+    files = ["seed/000-seed.hex0", "forth/layers.fth"]
     files += [l.split()[1] for l in open("forth/layers.fth") if l.startswith("include ")]
     files += ["tinycc/tcc-compile.fth", "tinycc/tool-compile.fth",
               "tinycc/jobs/tcc-first.fth", "tinycc/jobs/tool.fth",
@@ -234,7 +223,7 @@ def items(out):
     files = [(p, "/" + p) for p in repository_files()]
     files += [(f"{IN}/{a}", f"/external/distfiles/{a}") for a in ARCHIVES]
     files += [(f"{out}/distfiles.SHA256SUM", "/external/distfiles.SHA256SUM"),
-              (f"{out}/seed.kaem", "/boot/seed.kaem"),
+              (f"{out}/start.fth", LIB),
               (f"{out}/one-boot.kaem", "/kaem.run")]
     dirs = list(DIRS)
     for _, name in files:
@@ -251,8 +240,8 @@ def items(out):
     assert not stray, f"the stock untar would overwrite {stray} in /"
     return ([f"d {d}" for d in dirs] + [f"f {p} {n}" for p, n in files]
             + ["x hex0 /seed/000-seed.hex0 /seed-forth",
-               "x hex0 /vendor/stage0-posix/x86/kaem-minimal.hex0 /kaem-optional-seed",
-               "x /kaem-optional-seed /boot/seed.kaem"])
+               f"x /seed-forth {LIB}",
+               "x /x86/bin/kaem --verbose"])
 
 
 def image(stage1, lst):
@@ -277,8 +266,10 @@ def image(stage1, lst):
 def main():
     out, stage1 = sys.argv[1:3]
     os.makedirs(out, exist_ok=True)
-    with open(f"{out}/seed.kaem", "w") as f:
-        f.write(seed_kaem())
+    with open(f"{out}/start.fth", "wb") as f:
+        f.write(open("forth/010-lib.fth", "rb").read())
+        f.write(b"\n")
+        f.write(open("tinycc/jobs/build-kaem.fth", "rb").read())
     with open(f"{out}/one-boot.kaem", "w") as f:
         f.write(script())
     # tinycc/SOURCES, with the paths the archives have in the boot

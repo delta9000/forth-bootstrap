@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/tinycc/one-boot-check.sh -- from two hex0 sources to
+# tests/tinycc/one-boot-check.sh -- from the Forth seed to
 # live-bootstrap's tcc-0.9.26 on builder-hex0, in one QEMU boot, with only
 # stage 1 preassembled.
 #
@@ -8,15 +8,12 @@
 #     tests/tinycc/one-boot-check.sh --probe    exit 0 when this can run here
 #
 # The disk (tinycc/one-boot-disk.py) holds builder-hex0's two stages
-# and then only sources: the i386 seed and stage0-posix's kaem-minimal as
-# hex0, the Forth library and compiler, the C of kaem, M2libc and the
-# tools, the three archives of tinycc/SOURCES, and two scripts.  In the
-# boot (forth/CONTRACT.md, section 7):
-#   1. builder-hex0's built-in hex0 assembles /seed-forth and
-#      /kaem-optional-seed;
-#   2. kaem-optional-seed runs /boot/seed.kaem: the seed compiles
-#      vendor/mescc-tools/Kaem into /x86/bin/kaem (its name and seven arguments), and
-#      that kaem runs /kaem.run;
+# and then only sources. The kernel's shell accepts one argument per
+# command. /boot/start.fth joins the library and the first job so that
+# the shell can run the seed directly (forth/CONTRACT.md, section 7).
+#   1. builder-hex0's built-in hex0 assembles /seed-forth.
+#   2. /seed-forth /boot/start.fth compiles vendor/mescc-tools/Kaem
+#      into /x86/bin/kaem. The shell runs that kaem on /kaem.run.
 #   3. the seed compiles the eleven tools; they check and unpack the
 #      archives and prepare the first tcc's sources; the seed compiles the
 #      first tcc, /usr/bin/tcc-mes.  All of this before the first cd;
@@ -38,8 +35,7 @@
 #     build-first-tcc.sh), so the seed on builder-hex0 and the seed on
 #     Linux compile the same bytes;
 #   - /seed-forth with ./seed-forth, which hex0-seed assembles on
-#     the host from the same source, and /kaem-optional-seed with the
-#     binary stage0-posix publishes.
+#     the host from the same source.
 #
 # What the host does: it cuts /kaem.run from the pinned kaem files
 # (python3) of live-bootstrap's tree, which the seed-built tools of
@@ -120,12 +116,22 @@ timeout "$limit" "$QEMU" "${accel[@]}" -m 4096M -smp 1 -drive file="$OUT/disk.im
 echo "one-boot-check: the boot (builder-hex0) qemu exit $rc after $(($(date +%s) - start)) s"
 [ "$rc" = 0 ] || { tail -20 "$OUT/boot.log" >&2; fail "the boot (log: $OUT/boot.log)"; }
 tr -d '\r' < "$OUT/boot.log" > "$OUT/boot.txt"
-# kaem-optional-seed echoes each command after " +> "; the console wraps at
-# 80 columns, so only the first line of the seed's command is looked for.
-grep -aqF ' +> /seed-forth /forth/010-lib.fth /tinycc/jobs/tool.fth /x86/bin' "$OUT/boot.txt" \
-    || fail "kaem-optional-seed did not start the seed on kaem (log: $OUT/boot.log)"
+# The shell prints each program and its argument on separate lines.
+# Check the handoff before looking at the exported binaries. The kernel
+# can print "Build finished." even after a failed command.
+handoff=$(sed -n '/^hex0$/,/^--verbose$/p' "$OUT/boot.txt")
+[ "$handoff" = "hex0
+/seed/000-seed.hex0 /seed-forth
+/seed-forth
+/boot/start.fth
+/x86/bin/kaem
+--verbose" ] &&
+    grep -aFq ' +> /seed-forth /boot/start.fth /tinycc/jobs/tool.fth ' "$OUT/boot.txt" \
+    || fail "missing the first Forth job or a tool build under kaem (log: $OUT/boot.log)"
 # sha256sum -c in the boot: our line for the three archives, pass1.kaem's for tcc's
-echo "one-boot-check: $(grep -ac ': OK$' "$OUT/boot.txt") archive checksums OK in the boot"
+archives=$(grep -ac ': OK$' "$OUT/boot.txt" || true)
+[ "$archives" -eq 4 ] || fail "saw $archives of 4 archive checks in the boot (log: $OUT/boot.log)"
+echo "one-boot-check: $archives archive checksums OK in the boot"
 grep -aE '^(tcc version|Build finished)' "$OUT/boot.txt" || true
 
 # ---- what the boot exported ----
@@ -144,12 +150,9 @@ check() {    # PATH WANT WORD NOTE: one line, WORD when PATH's sha256 is WANT
         bad=$((bad + 1))
     fi
 }
-echo "one-boot-check: the two programs the built-in hex0 assembled"
+echo "one-boot-check: the Forth seed assembled by the built-in hex0"
 check /seed-forth "$(sha256sum seed-forth | cut -d' ' -f1)" same \
     "hex0-seed's ./seed-forth on the host"
-check /kaem-optional-seed \
-    "$(sha256sum vendor/stage0-posix/bootstrap-seeds/POSIX/x86/kaem-optional-seed | cut -d' ' -f1)" same \
-    "stage0-posix's published kaem-optional-seed"
 echo "one-boot-check: what the seed compiled in the boot, against tests/pins/tinycc.sha256"
 check /x86/bin/kaem "$(pin tinycc/kaem)" "pin "
 for t in ungz untar; do

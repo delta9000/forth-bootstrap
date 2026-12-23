@@ -4,9 +4,9 @@
 #
 #     tinycc/build-tools.sh    (from anywhere; works in the repo root)
 #
-# The host runs what the one boot runs (tinycc/one-boot-disk.py writes
-# the same commands into /kaem.run), in the same order.  Every program is
-# compiled by one run of the seed,
+# Host and guest build the same programs in the same order. In the boot,
+# tinycc/jobs/build-kaem.fth supplies the paths for kaem, then /kaem.run
+# supplies the rest. On the host every program uses this command.
 #     seed-forth forth/010-lib.fth tinycc/jobs/tool.fth OUT SOURCE...
 # which reads tinycc/m2libc-native.c and then the SOURCEs as one unit
 # and writes OUT, a static ELF32 program for Linux's int 0x80 and for
@@ -82,9 +82,8 @@ fi
 rm -rf "$BIN" "$BOOT" "$OUT/kaem" "$OUT/lb-boot" "$OUT/lb" "$TS"
 mkdir -p "$BIN" "$BOOT" "$OUT/lb-boot" "$OUT/lb" "$TS"
 
-# compile OUT SOURCE...: one seed run.  Anything it prints is a failure:
-# the Forth outer interpreter reports an unknown word on stdout and goes
-# on, and the compiler reports an error on stderr.
+# compile OUT SOURCE...  Expect silence. An unknown word exits 2 after
+# a message on stdout. The C compiler reports errors on stderr.
 compile() {
     local out=$1 rc=0 name=${1#"$OUT/"}
     shift

@@ -52,8 +52,8 @@
 ;;
 ;; and returns with "ret 4", which takes the low half as the address and
 ;; discards the high half.  The seed calls key, token and find this way
-;; itself, because the library replaces key and find.  Routines that are
-;; not dictionary words (dpush, getc) use a plain call and ret.
+;; itself, because the library replaces key and find.  The one private
+;; helper, dpush, uses a plain call and ret.
 ;;
 ;; ===== Memory map =====
 ;;
@@ -97,7 +97,7 @@
 02 00                       ; e_type = ET_EXEC
 03 00                       ; e_machine = EM_386
 01 00 00 00                 ; e_version = EV_CURRENT
-5B 80 04 08                 ; e_entry = 0x0804805B (_start)
+54 80 04 08                 ; e_entry = 0x08048054 (_start)
 34 00 00 00                 ; e_phoff = 52
 00 00 00 00                 ; e_shoff = 0 (no section headers)
 00 00 00 00                 ; e_flags = 0
@@ -118,20 +118,12 @@
 00 00 00 00                 ; p_offset = 0
 00 80 04 08                 ; p_vaddr = 0x08048000
 00 80 04 08                 ; p_paddr = 0x08048000
-FC 03 00 00                 ; p_filesz = 1020 (the whole file)
+B6 03 00 00                 ; p_filesz = 950 (the whole file)
 00 00 00 02                 ; p_memsz = 0x02000000 (32 MiB: the file, the data stack, the sysvar page and the dictionary)
 07 00 00 00                 ; p_flags = R|W|X
 00 10 00 00                 ; p_align = 0x1000
 
-;; ----- no_file @ 0x54  exit with status 1: no FILE argument, or FILE does not open
-;; It prints nothing.  It sits before _start so that both of _start's
-;; tests reach it with a short jump.
-31 C0                       ; xor eax, eax
-40                          ; inc eax                       ; eax = 1: exit
-89 C3                       ; mov ebx, eax                  ; status 1
-CD 80                       ; int 0x80
-
-;; ----- _start @ 0x5B  the entry point
+;; ----- _start @ 0x54  the entry point
 ;; esp points at the kernel's argument block: argc, then the pointers
 ;; argv[0], argv[1], ..., 4 bytes each.  The registers hold nothing.
 ;;
@@ -144,18 +136,19 @@ CD 80                       ; int 0x80
 31 DB                       ; xor ebx, ebx                  ; brk(0) returns the current break
 6A 2D                       ; push 45
 58                          ; pop eax                       ; eax = 45: brk
+50                          ; push eax                      ; keep the call number across brk
 CD 80                       ; int 0x80
 BB 00 80 04 0A              ; mov ebx, 0x0A048000           ; the image's end
 39 D8                       ; cmp eax, ebx
-73 05                       ; jae .raised (rel8 = 0x70 - 0x6B) ; unsigned: already there
-6A 2D                       ; push 45
-58                          ; pop eax                       ; brk again, to the image's end
+58                          ; pop eax                       ; restore 45 without changing the comparison
+73 02                       ; jae .raised (rel8 = 0x68 - 0x66) ; unsigned: already there
 CD 80                       ; int 0x80
 ;; .raised:
-8D 44 24 04                 ; lea eax, [esp+4]              ; the address of the argv[0] pointer
-A3 28 90 05 08              ; mov [ARGV], eax               ; a low half: zero-extended
-83 3C 24 02                 ; cmp dword [esp], 2            ; argc
-72 D5                       ; jb no_file (rel8 = 0x54 - 0x7F) ; no FILE argument
+59                          ; pop ecx                       ; argc
+89 25 28 90 05 08           ; mov [ARGV], esp               ; esp now points at the argv[0] slot
+51                          ; push ecx                      ; put the argument block back
+83 F9 02                    ; cmp ecx, 2
+72 5E                       ; jb interpret.no_file (rel8 = 0xD3 - 0x75) ; no FILE argument
 8B 5C 24 08                 ; mov ebx, [esp+8]              ; argv[1]: the path
 31 C9                       ; xor ecx, ecx                  ; flags 0: read only
 6A 05                       ; push 5
@@ -163,14 +156,14 @@ A3 28 90 05 08              ; mov [ARGV], eax               ; a low half: zero-e
 99                          ; cdq                           ; edx = 0: mode
 CD 80                       ; int 0x80
 85 C0                       ; test eax, eax
-78 C5                       ; js no_file (rel8 = 0x54 - 0x8F) ; negative: Linux's errno, builder-hex0's -1
+78 4E                       ; js interpret.no_file (rel8 = 0xD3 - 0x85) ; negative: Linux's errno, builder-hex0's -1
 BE 00 90 05 08              ; mov esi, STATE                ; the data stack is empty
+C7 46 08 83 83 04 08        ; mov dword [esi+8], 0x08048383 (: header) ; LATEST
 89 46 20                    ; mov [esi+32], eax             ; INPUT = the descriptor key reads
 C7 46 10 00 A0 05 08        ; mov dword [esi+16], 0x0805A000 ; initial HERE
-C7 05 08 90 05 08 C4 83 04 08 ; mov dword [LATEST], 0x080483C4 (: header) ; the last header in this file
 ;; and into the outer loop.
 
-;; ----- interpret @ 0xA8  the outer loop: one token per turn
+;; ----- interpret @ 0x9B  the outer loop: one token per turn
 ;; Read a token and look it up.  A word is executed if it is IMMEDIATE or
 ;; STATE is 0, and otherwise a call to it is compiled.  A token that is no
 ;; word must be a decimal number, which is pushed or compiled as a literal.
@@ -179,23 +172,23 @@ C7 05 08 90 05 08 C4 83 04 08 ; mov dword [LATEST], 0x080483C4 (: header) ; the 
 ;; token, find and the executed word may change every scratch register, so
 ;; what the loop needs across a call it keeps on the return stack.
 6A 00                       ; push 0
-E8 28 02 00 00              ; call token (rel32 = 0x2D7 - 0xAF) ; ( -- c-addr u )
+E8 F9 01 00 00              ; call token (rel32 = 0x29B - 0xA2) ; ( -- c-addr u )
 85 C0                       ; test eax, eax                 ; u = 0: the end of the input
-74 48                       ; jz .eof (rel8 = 0xFB - 0xB3)
+74 30                       ; jz .eof (rel8 = 0xD6 - 0xA6)
 FF 36                       ; push dword [esi]              ; keep c-addr
 50                          ; push eax                      ; and u, for the number and the fatal message
 6A 00                       ; push 0
-E8 71 02 00 00              ; call find (rel32 = 0x32E - 0xBD) ; ( c-addr u -- xt | 0 )
+E8 48 02 00 00              ; call find (rel32 = 0x2F8 - 0xB0) ; ( c-addr u -- xt | 0 )
 59                          ; pop ecx                       ; ecx = u
 5F                          ; pop edi                       ; edi = c-addr
+BB 00 90 05 08              ; mov ebx, STATE                ; reload the sysvar base after find
 85 C0                       ; test eax, eax                 ; find leaves 0:xt or 0:0 on top
-74 3C                       ; jz .number (rel8 = 0xFF - 0xC3) ; reuse the zero cell for decimal input
-BD 00 90 05 08              ; mov ebp, STATE                ; base of the sysvars, after find returns
-8B 5D 18                    ; mov ebx, [ebp+24]            ; LAST_FOUND, the matched header
-F6 43 04 01                 ; test byte [ebx+4], 1          ; its IMMEDIATE flag
-75 05                       ; jnz .execute (rel8 = 0xD6 - 0xD1)
-39 55 00                    ; cmp [ebp], edx                ; STATE against the xt's zero high half
-75 0B                       ; jne .compile (rel8 = 0xE1 - 0xD6)
+74 4B                       ; jz .number (rel8 = 0x106 - 0xBB) ; reuse the zero cell for decimal input
+8B 6B 18                    ; mov ebp, [ebx+24]             ; LAST_FOUND, the matched header
+F6 45 04 01                 ; test byte [ebp+4], 1          ; its IMMEDIATE flag
+75 04                       ; jnz .execute (rel8 = 0xC8 - 0xC4)
+39 13                       ; cmp [ebx], edx                ; STATE against the xt's zero high half
+75 14                       ; jne .compile (rel8 = 0xDC - 0xC8)
 ;; .execute:
 93                          ; xchg eax, ebx                 ; ebx = the xt
 AD                          ; lodsd                         ; drop it before entering the word
@@ -204,29 +197,54 @@ AD                          ; lodsd
 92                          ; xchg eax, edx                 ; TOS is as earlier tokens left it
 6A 00                       ; push 0                        ; the word returns here with ret 4
 FF D3                       ; call ebx
-EB C7                       ; jmp interpret (rel8 = 0xA8 - 0xE1)
+EB C8                       ; jmp interpret (rel8 = 0x9B - 0xD3)
+;; .no_file:
+31 C0                       ; xor eax, eax
+40                          ; inc eax                       ; status 1 for a missing or unreadable file
+;; .eof:
+93                          ; xchg eax, ebx                 ; at EOF the token length is already 0
+;; .bye:
+6A 01                       ; push 1
+58                          ; pop eax                       ; eax = 1: exit
+CD 80                       ; int 0x80
+
 ;; .compile:
-;; The first three bytes are 6A 00 E8 (push 0, call). The displacement
-;; replaces the fourth byte of the store and ends at the seventh byte.
-8B 7D 10                    ; mov edi, [ebp+16]             ; HERE
-C7 07 6A 00 E8 00           ; mov dword [edi], 0x00E8006A
-83 C7 07                    ; add edi, 7                    ; address after the call
-29 F8                       ; sub eax, edi                  ; rel32 = xt - that address
-89 47 FC                    ; mov [edi-4], eax
+;; A word starts with push 0. Both a word and a literal then need a
+;; five-byte call. ecx tells them apart: a word still has its nonzero
+;; name length, while the digit loop counts down to zero.
+8B 7B 10                    ; mov edi, [ebx+16]             ; HERE
+92                          ; xchg eax, edx                 ; park the xt and take its zero high half
+B0 6A                       ; mov al, 0x6A
+66 AB                       ; stosw                         ; 6A 00 = push 0
+92                          ; xchg eax, edx                 ; eax = xt
+;; .emit:
+C6 07 E8                    ; mov byte [edi], 0xE8          ; call rel32
+47                          ; inc edi                       ; first byte of the displacement
+29 F8                       ; sub eax, edi
+83 E8 04                    ; sub eax, 4                    ; target minus the address after the call
+AB                          ; stosd
+85 C9                       ; test ecx, ecx
+75 0A                       ; jnz .advance (rel8 = 0xFD - 0xF3) ; a word ends here
+B0 B8                       ; mov al, 0xB8                  ; mov eax, imm32
+AA                          ; stosb
+58                          ; pop eax                       ; low half saved by the literal path
+AB                          ; stosd
+B0 BA                       ; mov al, 0xBA                  ; mov edx, imm32
+AA                          ; stosb
+92                          ; xchg eax, edx
+AB                          ; stosd                         ; high half
 ;; .advance:
-89 7D 10                    ; mov [ebp+16], edi             ; HERE follows the call or literal
+89 7B 10                    ; mov [ebx+16], edi             ; HERE follows the call or literal
 AD                          ; lodsd                         ; discard the temporary cell in both cases
 92                          ; xchg eax, edx
 AD                          ; lodsd
 92                          ; xchg eax, edx
 ;; .again:
-EB AD                       ; jmp interpret (rel8 = 0xA8 - 0xFB)
-;; .eof:
-31 DB                       ; xor ebx, ebx                  ; status 0
-EB 61                       ; jmp bye (rel8 = 0x160 - 0xFF)
+EB 95                       ; jmp interpret (rel8 = 0x9B - 0x106)
 ;; .number:
 ;; edi = c-addr, ecx = u, at least 1. Start at 0 in edx:eax. For each
 ;; character take value * 10 + digit, wrapping past 64 bits.
+53                          ; push ebx                      ; preserve the sysvar base while ebx holds digits
 57                          ; push edi                      ; keep c-addr
 51                          ; push ecx                      ; and u for the fatal message
 ;; .digit:
@@ -234,7 +252,7 @@ EB 61                       ; jmp bye (rel8 = 0x160 - 0xFF)
 47                          ; inc edi
 83 EB 30                    ; sub ebx, 48                   ; "0" is 48; anything below wraps to a large number
 83 FB 09                    ; cmp ebx, 9
-77 3B                       ; ja .unknown (rel8 = 0x148 - 0x10D) ; unsigned: not a digit
+77 21                       ; ja .unknown (rel8 = 0x136 - 0x115) ; unsigned: not a digit
 6B EA 0A                    ; imul ebp, edx, 10             ; high half * 10
 6A 0A                       ; push 10
 5A                          ; pop edx
@@ -242,36 +260,24 @@ F7 E2                       ; mul edx                       ; edx:eax = low half
 01 D8                       ; add eax, ebx                  ; + the digit
 11 EA                       ; adc edx, ebp                  ; the high half: both products and the carry
 49                          ; dec ecx
-75 E5                       ; jnz .digit (rel8 = 0x101 - 0x11C)
-5B                          ; pop ebx                       ; forget u
-5B                          ; pop ebx                       ; and c-addr, leaving ecx = 0
-BD 00 90 05 08              ; mov ebp, STATE                ; edx:eax = the number, already TOS
-39 4D 00                    ; cmp [ebp], ecx                ; the count is now zero
-74 D1                       ; je .again (rel8 = 0xF9 - 0x128) ; interpreting: it stays on the stack
-;; Compiling: lay 15 bytes that push the number when the definition runs,
-;;     E8 rel32    call dpush
-;;     B8 imm32    mov eax, the low half
-;;     BA imm32    mov edx, the high half
-8B 7D 10                    ; mov edi, [ebp+16]             ; HERE
-C6 07 E8                    ; mov byte [edi], 0xE8          ; E8 = call rel32
-83 C7 05                    ; add edi, 5                    ; edi = the address after the call
-BB 65 81 04 08              ; mov ebx, 0x08048165           ; dpush
-29 FB                       ; sub ebx, edi                  ; rel32 = dpush - that address
-89 5F FC                    ; mov [edi-4], ebx
-C6 07 B8                    ; mov byte [edi], 0xB8          ; B8 = mov eax, imm32
-47                          ; inc edi
-AB                          ; stosd                         ; the low half; edi += 4
-C6 07 BA                    ; mov byte [edi], 0xBA          ; BA = mov edx, imm32
-47                          ; inc edi
-92                          ; xchg eax, edx
-AB                          ; stosd                         ; the high half
-EB AA                       ; jmp .advance (rel8 = 0xF2 - 0x148)
+75 E5                       ; jnz .digit (rel8 = 0x109 - 0x124)
+5F                          ; pop edi                       ; forget u
+5F                          ; pop edi                       ; and c-addr, leaving ecx = 0
+5B                          ; pop ebx                       ; sysvar base
+39 0B                       ; cmp [ebx], ecx                ; STATE against the exhausted count
+74 D9                       ; je .again (rel8 = 0x104 - 0x12B)  ; interpreting: the number stays on the stack
+;; A literal calls dpush, then loads the low and high halves of the
+;; number. Keep the high half in edx while eax holds the call target.
+8B 7B 10                    ; mov edi, [ebx+16]             ; HERE
+50                          ; push eax                      ; low half
+B8 50 81 04 08              ; mov eax, 0x08048150           ; dpush
+EB AF                       ; jmp .emit (rel8 = 0xE5 - 0x136)
 ;; .unknown:
 59                          ; pop ecx                       ; ecx = u
 5F                          ; pop edi                       ; edi = c-addr
 ;; and into fatal.
 
-;; ----- fatal @ 0x14A  print the token, "?" and a newline; exit with status 2
+;; ----- fatal @ 0x138  print the token, "?" and a newline; exit with status 2
 ;; edi = the token's address, ecx = its length.  The two extra bytes are
 ;; stored after the token, where the token buffer has room for them, so
 ;; that one write sends the whole message to descriptor 1.
@@ -285,14 +291,9 @@ EB AA                       ; jmp .advance (rel8 = 0xF2 - 0x148)
 CD 80                       ; int 0x80
 6A 02                       ; push 2
 5B                          ; pop ebx                       ; status 2
-;; and into bye.
+EB 87                       ; jmp interpret.bye (rel8 = 0xD7 - 0x150)
 
-;; ----- bye @ 0x160  exit; ebx = the status
-6A 01                       ; push 1
-58                          ; pop eax                       ; eax = 1: exit
-CD 80                       ; int 0x80
-
-;; ----- dpush @ 0x165  push TOS onto the data stack in memory
+;; ----- dpush @ 0x150  push TOS onto the data stack in memory
 ;; edx:eax keeps its value, so this is all of dup; and after it a routine
 ;; loads a new TOS into edx:eax.  A compiled literal calls it too.
 83 EE 08                    ; sub esi, 8
@@ -300,85 +301,59 @@ CD 80                       ; int 0x80
 89 56 04                    ; mov [esi+4], edx
 C3                          ; ret
 
-;; ----- getc @ 0x16E  read one byte through key, preserving token's cursor
-;; token has already saved the caller's TOS. Discard the extra stack slot
-;; key made and keep its byte in edx:eax, including its zero high half.
-;; The library may replace key. Keep both live registers across that call.
-57                          ; push edi                       ; TIB
-51                          ; push ecx                       ; length
-6A 00                       ; push 0
-E8 37 01 00 00              ; call key (rel32 = 0x2AE - 0x177)
-59                          ; pop ecx
-5F                          ; pop edi
-83 C6 08                    ; add esi, 8
-C3                          ; ret
 ;; ===== The dictionary =====
 ;; 21 headers, each followed by its word's code, chained in file order.
 
-;; --- dup @ 0x17D --- header
+;; --- dup @ 0x159 --- header
 00 00 00 00                 ; link  = 0 (end of chain)
 00                          ; flags = 0
 03                          ; nlen  = 3
 64 75 70                    ; name  = "dup"
-;; ----- dup @ 0x186  ( a -- a a )
-E8 DA FF FF FF              ; call dpush (rel32 = 0x165 - 0x18B)
-C2 04 00                    ; ret 4
+;; ----- dup @ 0x162  ( a -- a a )
+E8 E9 FF FF FF              ; call dpush (rel32 = 0x150 - 0x167)
+EB 6C                       ; jmp drop.return (rel8 = 0x1D5 - 0x169)
 
-;; --- drop @ 0x18E --- header
-7D 81 04 08                 ; link  = 0x0804817D (dup)
-00                          ; flags = 0
-04                          ; nlen  = 4
-64 72 6F 70                 ; name  = "drop"
-;; ----- drop @ 0x198  ( a -- )
-;; The second item becomes TOS.  esi points at it, so lodsd pops it half
-;; by half.  !, c!, >r and : end by jumping here.
-AD                          ; lodsd                         ; eax = the low half; esi += 4
-92                          ; xchg eax, edx                 ; park it in edx
-AD                          ; lodsd                         ; eax = the high half; esi += 4
-92                          ; xchg eax, edx                 ; eax = low, edx = high
-C2 04 00                    ; ret 4
-
-;; --- ! @ 0x19F --- header
-8E 81 04 08                 ; link  = 0x0804818E (drop)
+;; --- ! @ 0x169 --- header
+59 81 04 08                 ; link  = 0x08048159 (dup)
 00                          ; flags = 0
 01                          ; nlen  = 1
 21                          ; name  = "!"
-;; ----- store @ 0x1A6  ( v addr -- )  store the cell v at addr
+;; ----- store @ 0x170  ( v addr -- )  store the cell v at addr
 ;; esi points at v on the data stack: two movsd copy its 8 bytes to
 ;; [edi] and step esi past it, which pops it.
 97                          ; xchg eax, edi                 ; edi = addr
 A5                          ; movsd                         ; the low half
 A5                          ; movsd                         ; the high half
-EB ED                       ; jmp drop (rel8 = 0x198 - 0x1AB) ; the item under v becomes TOS
+EB 5C                       ; jmp drop (rel8 = 0x1D1 - 0x175) ; the item under v becomes TOS
 
-;; --- c! @ 0x1AB --- header
-9F 81 04 08                 ; link  = 0x0804819F (!)
+;; --- c! @ 0x175 --- header
+69 81 04 08                 ; link  = 0x08048169 (!)
 00                          ; flags = 0
 02                          ; nlen  = 2
 63 21                       ; name  = "c!"
-;; ----- cstore @ 0x1B3  ( b addr -- )  store the lowest byte of b at addr
+;; ----- cstore @ 0x17D  ( b addr -- )  store the lowest byte of b at addr
 97                          ; xchg eax, edi                 ; edi = addr
 AD                          ; lodsd                         ; pop b's low half
 AA                          ; stosb                         ; store its lowest byte, one byte only
 AD                          ; lodsd                         ; pop b's high half, unused
-EB DF                       ; jmp drop (rel8 = 0x198 - 0x1B9) ; the item under b becomes TOS
+EB 4E                       ; jmp drop (rel8 = 0x1D1 - 0x183) ; the item under b becomes TOS
 
-;; --- swap @ 0x1B9 --- header
-AB 81 04 08                 ; link  = 0x080481AB (c!)
+;; --- swap @ 0x183 --- header
+75 81 04 08                 ; link  = 0x08048175 (c!)
 00                          ; flags = 0
 04                          ; nlen  = 4
 73 77 61 70                 ; name  = "swap"
-;; ----- swap @ 0x1C3  ( a b -- b a )
+;; ----- swap @ 0x18D  ( a b -- b a )
 87 06                       ; xchg eax, [esi]
 87 56 04                    ; xchg edx, [esi+4]
-C2 04 00                    ; ret 4
+EB 41                       ; jmp drop.return (rel8 = 0x1D5 - 0x194)
 
-;; --- >r @ 0x1CB --- header
-B9 81 04 08                 ; link  = 0x080481B9 (swap)
+;; --- >r @ 0x194 --- header
+83 81 04 08                 ; link  = 0x08048183 (swap)
 00                          ; flags = 0
 02                          ; nlen  = 2
 3E 72                       ; name  = ">r"
-;; ----- to_r @ 0x1D3  ( n -- ; R: -- n )  move n to the return stack
+;; ----- to_r @ 0x19C  ( n -- ; R: -- n )  move n to the return stack
 ;; n goes underneath this word's own return cell, so that the caller finds
 ;; n on top of the return stack afterwards.
 5B                          ; pop ebx                       ; the return address
@@ -387,188 +362,197 @@ B9 81 04 08                 ; link  = 0x080481B9 (swap)
 50                          ; push eax                      ;   so the low half is at the lower address
 51                          ; push ecx                      ; the return cell again
 53                          ; push ebx
-EB BD                       ; jmp drop (rel8 = 0x198 - 0x1DB) ; finish popping n
+EB 2D                       ; jmp drop (rel8 = 0x1D1 - 0x1A4) ; finish popping n
 
-;; --- r> @ 0x1DB --- header
-CB 81 04 08                 ; link  = 0x080481CB (>r)
+;; --- r> @ 0x1A4 --- header
+94 81 04 08                 ; link  = 0x08048194 (>r)
 00                          ; flags = 0
 02                          ; nlen  = 2
 72 3E                       ; name  = "r>"
-;; ----- r_from @ 0x1E3  ( -- n ; R: n -- )  take n back from the return stack
+;; ----- r_from @ 0x1AC  ( -- n ; R: n -- )  take n back from the return stack
 ;; n is the cell underneath this word's own return cell.
-E8 7D FF FF FF              ; call dpush (rel32 = 0x165 - 0x1E8)
+E8 9F FF FF FF              ; call dpush (rel32 = 0x150 - 0x1B1)
 5B                          ; pop ebx                       ; the return address
 59                          ; pop ecx                       ; and its high half, 0
 58                          ; pop eax                       ; n's low half
 5A                          ; pop edx                       ; n's high half
 51                          ; push ecx                      ; the return cell again
 53                          ; push ebx
-C2 04 00                    ; ret 4
+EB 1C                       ; jmp drop.return (rel8 = 0x1D5 - 0x1B9)
 
-;; --- @ @ 0x1F1 --- header
-DB 81 04 08                 ; link  = 0x080481DB (r>)
+;; --- @ @ 0x1B9 --- header
+A4 81 04 08                 ; link  = 0x080481A4 (r>)
 00                          ; flags = 0
 01                          ; nlen  = 1
 40                          ; name  = "@"
-;; ----- fetch @ 0x1F8  ( addr -- v )  the cell at addr
+;; ----- fetch @ 0x1C0  ( addr -- v )  the cell at addr
 8B 50 04                    ; mov edx, [eax+4]              ; the high half first: eax is the address
 8B 00                       ; mov eax, [eax]
-C2 04 00                    ; ret 4
+EB 0E                       ; jmp drop.return (rel8 = 0x1D5 - 0x1C7)
 
-;; --- c@ @ 0x200 --- header
-F1 81 04 08                 ; link  = 0x080481F1 (@)
+;; --- drop @ 0x1C7 --- header
+B9 81 04 08                 ; link  = 0x080481B9 (@)
 00                          ; flags = 0
-02                          ; nlen  = 2
-63 40                       ; name  = "c@"
-;; ----- cfetch @ 0x208  ( addr -- b )  the byte at addr, zero-extended
-0F B6 00                    ; movzx eax, byte [eax]         ; reads one byte only
-99                          ; cdq                           ; a byte has its sign bit clear in eax
+04                          ; nlen  = 4
+64 72 6F 70                 ; name  = "drop"
+;; ----- drop @ 0x1D1  ( a -- )
+;; The second item becomes TOS.  esi points at it, so lodsd pops it half
+;; by half.  !, c!, >r and : end by jumping here.  Words that already
+;; have their result can jump straight to the return.
+AD                          ; lodsd                         ; eax = the low half; esi += 4
+92                          ; xchg eax, edx                 ; park it in edx
+AD                          ; lodsd                         ; eax = the high half; esi += 4
+92                          ; xchg eax, edx                 ; eax = low, edx = high
+;; .return:
 C2 04 00                    ; ret 4
 
-;; --- + @ 0x20F --- header
-00 82 04 08                 ; link  = 0x08048200 (c@)
+;; --- + @ 0x1D8 --- header
+C7 81 04 08                 ; link  = 0x080481C7 (drop)
 00                          ; flags = 0
 01                          ; nlen  = 1
 2B                          ; name  = "+"
-;; ----- plus @ 0x216  ( a b -- a+b )  modulo 2^64
-03 06                       ; add eax, [esi]
-13 56 04                    ; adc edx, [esi+4]              ; with the carry out of the low halves
-EB 18                       ; jmp star.consume (rel8 = 0x235 - 0x21D)
+;; ----- plus @ 0x1DF  ( a b -- a+b )  modulo 2^64
+01 06                       ; add [esi], eax                ; put the result in the second cell
+11 56 04                    ; adc [esi+4], edx              ; carry from the low halves
+EB EB                       ; jmp drop (rel8 = 0x1D1 - 0x1E6)   ; load the sum and pop the cell
 
-;; --- * @ 0x21D --- header
-0F 82 04 08                 ; link  = 0x0804820F (+)
+;; --- * @ 0x1E6 --- header
+D8 81 04 08                 ; link  = 0x080481D8 (+)
 00                          ; flags = 0
 01                          ; nlen  = 1
 2A                          ; name  = "*"
-;; ----- star @ 0x224  ( a b -- a*b )  the low 64 bits of the product
+;; ----- star @ 0x1ED  ( a b -- a*b )  the low 64 bits of the product
 ;; With a = aH:aL in memory and b = bH:bL in edx:eax, the low half of the
 ;; result is the low word of aL*bL, and the high half is the high word of
 ;; aL*bL plus the low words of aL*bH and aH*bL.  aH*bH lies above bit 64.
-8B 0E                       ; mov ecx, [esi]                ; aL
-0F AF D1                    ; imul edx, ecx                 ; edx = bH * aL
-8B 5E 04                    ; mov ebx, [esi+4]              ; aH
-0F AF D8                    ; imul ebx, eax                 ; ebx = aH * bL
-01 D3                       ; add ebx, edx                  ; the two cross products
-F7 E1                       ; mul ecx                       ; edx:eax = bL * aL, 64 bits
-01 DA                       ; add edx, ebx
-;; .consume:
-;; +, *, / and nand all consume the second cell and leave the result on top.
-83 C6 08                    ; add esi, 8
-C2 04 00                    ; ret 4
+91                          ; xchg eax, ecx                 ; ecx = bL
+AD                          ; lodsd
+93                          ; xchg eax, ebx                 ; ebx = aL
+AD                          ; lodsd                         ; eax = aH
+0F AF C1                    ; imul eax, ecx                 ; aH * bL
+0F AF D3                    ; imul edx, ebx                 ; bH * aL
+01 D0                       ; add eax, edx                  ; sum of the cross products
+91                          ; xchg eax, ecx                 ; save the sum and recover bL
+F7 E3                       ; mul ebx                       ; edx:eax = bL * aL
+01 CA                       ; add edx, ecx                  ; include the cross products in the high half
+EB D5                       ; jmp drop.return (rel8 = 0x1D5 - 0x200)
 
-;; --- / @ 0x23B --- header
-1D 82 04 08                 ; link  = 0x0804821D (*)
+;; --- / @ 0x200 --- header
+E6 81 04 08                 ; link  = 0x080481E6 (*)
 00                          ; flags = 0
 01                          ; nlen  = 1
 2F                          ; name  = "/"
-;; ----- slash @ 0x242  ( a b -- q )  unsigned 64-bit a / b, truncated
+;; ----- slash @ 0x207  ( a b -- q )  unsigned 64-bit a / b, truncated
 ;; The dividend a = aH:aL is in memory and the divisor b in edx:eax.
 ;; Dividing by 0 faults in the div instruction below.
 ;;
 ;; A divisor below 2^32 is the common case, and two div instructions do
 ;; it, as in long division with 32-bit digits: aH / b gives the quotient's
 ;; high half, and its remainder is the high part of the second dividend.
-91                          ; xchg eax, ecx                 ; ecx = the divisor's low half
+91                          ; xchg eax, ecx                 ; edx:ecx = divisor
+AD                          ; lodsd
+93                          ; xchg eax, ebx                 ; ebx = aL
+AD                          ; lodsd                         ; eax = aH
 85 D2                       ; test edx, edx
-75 0E                       ; jnz .wide (rel8 = 0x255 - 0x247) ; the divisor is 2^32 or more
-8B 46 04                    ; mov eax, [esi+4]              ; edx:eax = 0:aH
-F7 F1                       ; div ecx                       ; eax = the quotient's high half, edx = remainder
-93                          ; xchg eax, ebx                 ; ebx = the quotient's high half
-8B 06                       ; mov eax, [esi]                ; edx:eax = remainder:aL
-F7 F1                       ; div ecx                       ; eax = the quotient's low half
-;; .done:
-89 DA                       ; mov edx, ebx                  ; edx:eax = the quotient
-EB E0                       ; jmp star.consume (rel8 = 0x235 - 0x255)
+75 09                       ; jnz .wide (rel8 = 0x218 - 0x20F)  ; the divisor is at least 2^32
+F7 F1                       ; div ecx                       ; eax = high quotient, edx = remainder
+93                          ; xchg eax, ebx                 ; save high quotient and recover aL
+F7 F1                       ; div ecx                       ; remainder:aL divided by b
+89 DA                       ; mov edx, ebx                  ; edx:eax = quotient
+EB BD                       ; jmp drop.return (rel8 = 0x1D5 - 0x218)
 ;; .wide:
-;; A divisor of 2^32 or more: the quotient is below 2^32, so 32 steps of
-;; shift and subtract find it.  ebp:ecx is the divisor and edx:ebx the
-;; remainder, which starts as aH (less than the divisor).  Each step
-;; shifts the remainder left and brings in the next bit of aL from the top
-;; of eax, and the quotient's bit enters eax at the bottom.
-89 D5                       ; mov ebp, edx                  ; ebp:ecx = the divisor
-8B 5E 04                    ; mov ebx, [esi+4]              ; edx:ebx = aH
-31 D2                       ; xor edx, edx
-8B 06                       ; mov eax, [esi]                ; eax = aL
+;; The high half aH is smaller than the divisor. Start the remainder
+;; there. Bring in the 32 bits of aL from the top of eax, one per step.
+;; The quotient fits in 32 bits and enters eax at the bottom.
+93                          ; xchg eax, ebx                 ; eax = aL, ebx = aH
+31 FF                       ; xor edi, edi                  ; edi:ebx = remainder
 6A 20                       ; push 32
-5F                          ; pop edi                       ; 32 steps
+5D                          ; pop ebp
 ;; .step:
-01 C0                       ; add eax, eax                  ; the top bit of eax goes into the carry,
-11 DB                       ; adc ebx, ebx                  ;   from there into the remainder,
-11 D2                       ; adc edx, edx                  ;   then into its high half
-;; After k shifts the partial dividend has at most 32+k bits. Subtraction
-;; only reduces it. With k <= 32 the shifted remainder always fits.
-39 EA                       ; cmp edx, ebp                  ; compare the high halves, unsigned
-72 0B                       ; jb .keep (rel8 = 0x276 - 0x26B)
-77 04                       ; ja .subtract (rel8 = 0x271 - 0x26D)
-39 CB                       ; cmp ebx, ecx                  ; equal: the low halves decide
-72 05                       ; jb .keep (rel8 = 0x276 - 0x271)
-;; .subtract:
-29 CB                       ; sub ebx, ecx                  ; remainder -= divisor, modulo 2^64
-19 EA                       ; sbb edx, ebp
-40                          ; inc eax                       ; the quotient's bit is 1
+01 C0                       ; add eax, eax                  ; next bit into carry, low bit now zero
+11 DB                       ; adc ebx, ebx                  ; shift the bit into the remainder
+11 FF                       ; adc edi, edi
+;; After k shifts we have read 32+k bits. Even before subtraction the
+;; remainder cannot exceed that prefix of the dividend, so it fits.
+29 CB                       ; sub ebx, ecx                  ; try subtracting the divisor
+19 D7                       ; sbb edi, edx
+40                          ; inc eax                       ; set quotient bit to 1 without changing carry
+73 05                       ; jnc .keep (rel8 = 0x230 - 0x22B)  ; no borrow: the divisor fit
+48                          ; dec eax                       ; borrow: undo the bit and the subtraction
+01 CB                       ; add ebx, ecx
+11 D7                       ; adc edi, edx
 ;; .keep:
-4F                          ; dec edi
-75 E8                       ; jnz .step (rel8 = 0x261 - 0x279)
-31 DB                       ; xor ebx, ebx                  ; the quotient's high half is 0
-EB D4                       ; jmp .done (rel8 = 0x251 - 0x27D)
+4D                          ; dec ebp
+75 EB                       ; jnz .step (rel8 = 0x21E - 0x233)
+31 D2                       ; xor edx, edx                  ; the quotient's high half is 0
+EB 9E                       ; jmp drop.return (rel8 = 0x1D5 - 0x237)
 
-;; --- nand @ 0x27D --- header
-3B 82 04 08                 ; link  = 0x0804823B (/)
+;; --- nand @ 0x237 --- header
+00 82 04 08                 ; link  = 0x08048200 (/)
 00                          ; flags = 0
 04                          ; nlen  = 4
 6E 61 6E 64                 ; name  = "nand"
-;; ----- nand @ 0x287  ( a b -- ~(a&b) )
-23 06                       ; and eax, [esi]
-23 56 04                    ; and edx, [esi+4]
-F7 D0                       ; not eax
-F7 D2                       ; not edx
-EB A3                       ; jmp star.consume (rel8 = 0x235 - 0x292)
+;; ----- nand @ 0x241  ( a b -- ~(a&b) )
+21 06                       ; and [esi], eax
+21 56 04                    ; and [esi+4], edx
+F7 16                       ; not dword [esi]
+F7 56 04                    ; not dword [esi+4]
+EB 84                       ; jmp drop (rel8 = 0x1D1 - 0x24D)   ; load the result as in +
 
-;; --- 0= @ 0x292 --- header
-7D 82 04 08                 ; link  = 0x0804827D (nand)
+;; --- 0= @ 0x24D --- header
+37 82 04 08                 ; link  = 0x08048237 (nand)
 00                          ; flags = 0
 02                          ; nlen  = 2
 30 3D                       ; name  = "0="
-;; ----- zero_equal @ 0x29A  ( n -- f )  all 64 bits set if n is 0, else 0
+;; ----- zero_equal @ 0x255  ( n -- f )  all 64 bits set if n is 0, else 0
 09 D0                       ; or eax, edx                   ; 0 only if both halves are 0
 83 F8 01                    ; cmp eax, 1                    ; borrows only from 0
 19 C0                       ; sbb eax, eax                  ; eax = -1 after a borrow, else 0
-99                          ; cdq                           ; edx = eax's sign bit, 32 times
+EB 0B                       ; jmp cfetch.extend (rel8 = 0x269 - 0x25E)
+
+;; --- c@ @ 0x25E --- header
+4D 82 04 08                 ; link  = 0x0804824D (0=)
+00                          ; flags = 0
+02                          ; nlen  = 2
+63 40                       ; name  = "c@"
+;; ----- cfetch @ 0x266  ( addr -- b )  the byte at addr, zero-extended
+0F B6 00                    ; movzx eax, byte [eax]         ; reads one byte only
+;; .extend:
+99                          ; cdq                           ; sign-extend eax into edx:eax
 C2 04 00                    ; ret 4
 
-;; --- key @ 0x2A5 --- header
-92 82 04 08                 ; link  = 0x08048292 (0=)
+;; --- key @ 0x26D --- header
+5E 82 04 08                 ; link  = 0x0804825E (c@)
 00                          ; flags = 0
 03                          ; nlen  = 3
 6B 65 79                    ; name  = "key"
-;; ----- key @ 0x2AE  ( -- c )  the next byte of the input; 0 at its end
+;; ----- key @ 0x276  ( -- c )  the next byte of the input; 0 at its end
 ;; One read of one byte from the descriptor in INPUT, fetched on every
 ;; call; nothing is buffered or remembered.  The byte is read into a zero
 ;; pushed on the return stack, so the end of the file and a failed read
 ;; both leave 0.  The kernel need not keep esi, so it is saved.
 ;; The library overwrites this word's first five bytes, the call below,
 ;; with a jump to its own key.
-E8 B2 FE FF FF              ; call dpush (rel32 = 0x165 - 0x2B3)
+E8 D5 FE FF FF              ; call dpush (rel32 = 0x150 - 0x27B)
 56                          ; push esi                      ; save the data-stack pointer
-6A 00                       ; push 0                        ; where the byte goes
-89 E1                       ; mov ecx, esp                  ; buffer
-8B 1D 20 90 05 08           ; mov ebx, [INPUT]              ; descriptor
-6A 01                       ; push 1
-5A                          ; pop edx                       ; count 1
 6A 03                       ; push 3
 58                          ; pop eax                       ; eax = 3: read
+99                          ; cdq                           ; edx = 0
+52                          ; push edx                      ; where the byte goes
+89 E1                       ; mov ecx, esp                  ; buffer
+8B 1D 20 90 05 08           ; mov ebx, [INPUT]              ; descriptor
+42                          ; inc edx                       ; count 1
 CD 80                       ; int 0x80
 58                          ; pop eax                       ; the byte, or 0
 5E                          ; pop esi
-99                          ; cdq                           ; eax is in 0..255
-C2 04 00                    ; ret 4
+EB D9                       ; jmp cfetch.extend (rel8 = 0x269 - 0x290)
 
-;; --- token @ 0x2CC --- header
-A5 82 04 08                 ; link  = 0x080482A5 (key)
+;; --- token @ 0x290 --- header
+6D 82 04 08                 ; link  = 0x0804826D (key)
 00                          ; flags = 0
 05                          ; nlen  = 5
 74 6F 6B 65 6E              ; name  = "token"
-;; ----- token @ 0x2D7  ( -- c-addr u )  read the next token into TIB
+;; ----- token @ 0x29B  ( -- c-addr u )  read the next token into TIB
 ;; Bytes 1 to 32 are whitespace and 0 is the end of the input.  Leading
 ;; whitespace is skipped; then bytes above 32 are collected up to the next
 ;; whitespace byte, which is consumed, or the end.  u = 0 means the input
@@ -577,88 +561,95 @@ A5 82 04 08                 ; link  = 0x080482A5 (key)
 ;; 256 bytes is fatal.
 ;;
 ;; Save the old top once. The two cells token adds to the stack leave
-;; room for the saved top and for key's temporary push. getc keeps the
-;; byte in eax and preserves edi (the buffer) and ecx (the length).
-E8 89 FE FF FF              ; call dpush (rel32 = 0x165 - 0x2DC)
-BF 30 90 05 08              ; mov edi, TIB
+;; room for the saved top and for key's temporary push. Save the stack
+;; pointer and the length across key. Restoring esi discards that push
+;; while keeping the byte in edx:eax. No scratch register need survive.
+E8 B0 FE FF FF              ; call dpush (rel32 = 0x150 - 0x2A0)
 ;; .restart:
 31 C9                       ; xor ecx, ecx                  ; nothing collected
 ;; .next:
-E8 86 FE FF FF              ; call getc (rel32 = 0x16E - 0x2E8)
-3C 20                       ; cmp al, 32
-77 2B                       ; ja .store (rel8 = 0x317 - 0x2EC) ; unsigned: a token byte
-85 C9                       ; test ecx, ecx                 ; whitespace or the end: is there a token?
-75 04                       ; jnz .end (rel8 = 0x2F4 - 0x2F0) ; yes, and this byte ends it
+56                          ; push esi
+51                          ; push ecx
+6A 00                       ; push 0
+E8 CB FF FF FF              ; call key (rel32 = 0x276 - 0x2AB)
+59                          ; pop ecx
+5E                          ; pop esi
+BF 30 90 05 08              ; mov edi, TIB
+85 C9                       ; test ecx, ecx                 ; 0..255 counts bytes, -1 skips a comment
+78 18                       ; js .comment (rel8 = 0x2CE - 0x2B6)
 85 C0                       ; test eax, eax
-75 EF                       ; jnz .next (rel8 = 0x2E3 - 0x2F4) ; leading whitespace: skip it
+74 08                       ; jz .end (rel8 = 0x2C2 - 0x2BA)    ; end of input
+3C 20                       ; cmp al, 32
+77 23                       ; ja .store (rel8 = 0x2E1 - 0x2BE)  ; unsigned: a token byte
+85 C9                       ; test ecx, ecx
+74 E0                       ; jz .next (rel8 = 0x2A2 - 0x2C2)   ; leading whitespace
 ;; .end:
 83 F9 01                    ; cmp ecx, 1
-75 14                       ; jne .return (rel8 = 0x30D - 0x2F9)
+75 11                       ; jne .return (rel8 = 0x2D8 - 0x2C7)
 80 3F 5C                    ; cmp byte [edi], 0x5C          ; a lone backslash
-75 0F                       ; jne .return (rel8 = 0x30D - 0x2FE)
+75 0C                       ; jne .return (rel8 = 0x2D8 - 0x2CC)
+F7 D9                       ; neg ecx                       ; length 1 becomes the comment marker, -1
 ;; .comment:
-;; If the byte that ended the backslash was the line feed, the comment
-;; is over already.
-3C 0A                       ; cmp al, 10                    ; line feed
-74 DF                       ; je .restart (rel8 = 0x2E1 - 0x302)
-85 C0                       ; test eax, eax                 ; end of input
-74 DB                       ; je .restart (rel8 = 0x2E1 - 0x306)
-E8 63 FE FF FF              ; call getc (rel32 = 0x16E - 0x30B)
-EB F1                       ; jmp .comment (rel8 = 0x2FE - 0x30D)
+;; Check the delimiter too. A line feed after the backslash already
+;; ends the comment, so the next line must remain available.
+85 C0                       ; test eax, eax
+74 CE                       ; jz .restart (rel8 = 0x2A0 - 0x2D2)
+3C 0A                       ; cmp al, 10
+74 CA                       ; je .restart (rel8 = 0x2A0 - 0x2D6)
+EB CA                       ; jmp .next (rel8 = 0x2A2 - 0x2D8)
 ;; .return:
 97                          ; xchg eax, edi                 ; edx:eax = 0:TIB
-E8 52 FE FF FF              ; call dpush (rel32 = 0x165 - 0x313)
+E8 72 FE FF FF              ; call dpush (rel32 = 0x150 - 0x2DE)
 91                          ; xchg eax, ecx                 ; edx:eax = 0:u
-C2 04 00                    ; ret 4
+EB 68                       ; jmp syscall6.return (rel8 = 0x349 - 0x2E1)
 ;; .store:
 88 04 0F                    ; mov [edi+ecx], al
 41                          ; inc ecx
-84 ED                       ; test ch, ch                   ; first nonzero at 256, with ecx = 256
-74 C4                       ; jz .next (rel8 = 0x2E3 - 0x31F)
-E9 26 FE FF FF              ; jmp fatal (rel32 = 0x14A - 0x324)
+84 ED                       ; test ch, ch                   ; first nonzero at 256
+74 B9                       ; jz .next (rel8 = 0x2A2 - 0x2E9)
+E9 4A FE FF FF              ; jmp fatal (rel32 = 0x138 - 0x2EE)
 
-;; --- find @ 0x324 --- header
-CC 82 04 08                 ; link  = 0x080482CC (token)
+;; --- find @ 0x2EE --- header
+90 82 04 08                 ; link  = 0x08048290 (token)
 00                          ; flags = 0
 04                          ; nlen  = 4
 66 69 6E 64                 ; name  = "find"
-;; ----- find @ 0x32E  ( c-addr u -- xt | 0 )  look a name up
+;; ----- find @ 0x2F8  ( c-addr u -- xt | 0 )  look a name up
 ;; Walks the chain from LATEST.  The first header whose nlen is u and
 ;; whose name equals the u bytes at c-addr is the hit: its address goes
 ;; into LAST_FOUND and its xt is the result.  Flags play no part.
-;; The walk starts with ebx pointing at the LATEST cell itself, which is
-;; read as if it were a link field: both start with a 4-byte address.
-;; The library overwrites this word's first five bytes with a jump to its
-;; own find; no label lies inside them.
-56                          ; push esi                      ; cmpsb needs esi
-8B 2E                       ; mov ebp, [esi]                ; ebp = c-addr
-BB 08 90 05 08              ; mov ebx, LATEST               ; the address of the first link
+;; Start at LATEST itself. Like a link, its first four bytes hold a
+;; header address. edx enters as the zero high half of u and stays zero.
+;; The library replaces the first five bytes with a jump to its own find.
+93                          ; xchg eax, ebx                 ; ebx = u
+AD                          ; lodsd
+95                          ; xchg eax, ebp                 ; ebp = c-addr
+AD                          ; lodsd                         ; discard the address's high half
+56                          ; push esi                      ; save the stack pointer past c-addr
+B8 08 90 05 08              ; mov eax, LATEST
 ;; .next:
-8B 1B                       ; mov ebx, [ebx]                ; follow the link
-85 DB                       ; test ebx, ebx
-74 19                       ; jz .done (rel8 = 0x355 - 0x33C) ; the end of the chain: the result is 0
-8D 7B 06                    ; lea edi, [ebx+6]              ; edi = the header's name
-89 EE                       ; mov esi, ebp                  ; esi = c-addr
-0F B6 4B 05                 ; movzx ecx, byte [ebx+5]       ; ecx = nlen
-39 C1                       ; cmp ecx, eax                  ; against u
-75 ED                       ; jne .next (rel8 = 0x336 - 0x349)
-F3 A6                       ; repe cmpsb                    ; compare ecx bytes; with ecx = 0 it does nothing and the flags still say equal
-75 E9                       ; jne .next (rel8 = 0x336 - 0x34D)
-89 1D 18 90 05 08           ; mov [LAST_FOUND], ebx         ; the header
-89 FB                       ; mov ebx, edi                  ; edi has passed the name: it is the xt
+8B 00                       ; mov eax, [eax]                ; follow the link
+85 C0                       ; test eax, eax
+74 17                       ; jz .done (rel8 = 0x31F - 0x308)   ; no more headers: return zero
+0F B6 48 05                 ; movzx ecx, byte [eax+5]       ; nlen
+39 D9                       ; cmp ecx, ebx                  ; compare all 32 bits of u
+75 F2                       ; jne .next (rel8 = 0x302 - 0x310)
+8D 78 06                    ; lea edi, [eax+6]              ; the header's name
+89 EE                       ; mov esi, ebp                  ; the requested name
+F3 A6                       ; repe cmpsb                    ; zero bytes leave the length comparison equal
+75 E9                       ; jne .next (rel8 = 0x302 - 0x319)
+A3 18 90 05 08              ; mov [LAST_FOUND], eax         ; the matched header
+97                          ; xchg eax, edi                 ; just past the name is the xt
 ;; .done:
-93                          ; xchg eax, ebx                 ; the xt, or 0
-31 D2                       ; xor edx, edx
 5E                          ; pop esi
-83 C6 08                    ; add esi, 8                    ; two cells in, one out
-C2 04 00                    ; ret 4
+EB 27                       ; jmp syscall6.return (rel8 = 0x349 - 0x322)
 
-;; --- syscall6 @ 0x35F --- header
-24 83 04 08                 ; link  = 0x08048324 (find)
+;; --- syscall6 @ 0x322 --- header
+EE 82 04 08                 ; link  = 0x080482EE (find)
 00                          ; flags = 0
 08                          ; nlen  = 8
 73 79 73 63 61 6C 6C 36     ; name  = "syscall6"
-;; ----- syscall6 @ 0x36D  ( a b c d e f n -- r )  int 0x80, call number n
+;; ----- syscall6 @ 0x330  ( a b c d e f n -- r )  int 0x80, call number n
 ;; The arguments go in ebx, ecx, edx, esi, edi, ebp, each the low half of
 ;; its cell; n is already in eax.  esi is an argument and the data-stack
 ;; pointer, so it is saved on the return stack; nothing else is needed
@@ -673,41 +664,42 @@ C2 04 00                    ; ret 4
 CD 80                       ; int 0x80
 5E                          ; pop esi
 83 C6 30                    ; add esi, 48                   ; seven cells in, one out
+;; .extend:
 99                          ; cdq                           ; edx = eax's sign bit, 32 times
+;; .return:
 C2 04 00                    ; ret 4
 
-;; --- state @ 0x389 --- header
-5F 83 04 08                 ; link  = 0x0804835F (syscall6)
+;; --- state @ 0x34C --- header
+22 83 04 08                 ; link  = 0x08048322 (syscall6)
 00                          ; flags = 0
 05                          ; nlen  = 5
 73 74 61 74 65              ; name  = "state"
-;; ----- state @ 0x394  ( -- addr )  the sysvar page, where the STATE cell is
-E8 CC FD FF FF              ; call dpush (rel32 = 0x165 - 0x399)
+;; ----- state @ 0x357  ( -- addr )  the sysvar page, where the STATE cell is
+E8 F4 FD FF FF              ; call dpush (rel32 = 0x150 - 0x35C)
 B8 00 90 05 08              ; mov eax, STATE
-99                          ; cdq                           ; STATE is below 2^31
-C2 04 00                    ; ret 4
+EB E5                       ; jmp syscall6.extend (rel8 = 0x348 - 0x363) ; STATE is below 2^31
 
-;; --- ; @ 0x3A2 --- header  IMMEDIATE
-89 83 04 08                 ; link  = 0x08048389 (state)
+;; --- ; @ 0x363 --- header  IMMEDIATE
+4C 83 04 08                 ; link  = 0x0804834C (state)
 01                          ; flags = 1 (IMMEDIATE)
 01                          ; nlen  = 1
 3B                          ; name  = ";"
-;; ----- semicolon @ 0x3A9  ( -- )  end a definition
+;; ----- semicolon @ 0x36A  ( -- )  end a definition
 ;; Lays the return, C2 04 00 = ret 4, at HERE, and sets STATE to 0.
 B9 00 90 05 08              ; mov ecx, STATE
 8B 79 10                    ; mov edi, [ecx+16]             ; HERE
 66 C7 07 C2 04              ; mov word [edi], 0x04C2        ; C2 04
-C6 47 02 00                 ; mov byte [edi+2], 0           ; 00
+88 4F 02                    ; mov [edi+2], cl               ; STATE ends in 00, the last byte of ret 4
 83 41 10 03                 ; add dword [ecx+16], 3         ; advance HERE
 83 21 00                    ; and dword [ecx], 0            ; interpreting
-C2 04 00                    ; ret 4
+EB C6                       ; jmp syscall6.return (rel8 = 0x349 - 0x383)
 
-;; --- : @ 0x3C4 --- header
-A2 83 04 08                 ; link  = 0x080483A2 (;)
+;; --- : @ 0x383 --- header
+63 83 04 08                 ; link  = 0x08048363 (;)
 00                          ; flags = 0
 01                          ; nlen  = 1
 3A                          ; name  = ":"
-;; ----- colon @ 0x3CB  ( "name" -- )  start a definition
+;; ----- colon @ 0x38A  ( "name" -- )  start a definition
 ;; Reads a token and lays a header for it at HERE: the link to the header
 ;; that was LATEST, flags 0, the length and the name.  LATEST becomes the
 ;; new header at once, so a word can be found inside its own definition.
@@ -716,23 +708,23 @@ A2 83 04 08                 ; link  = 0x080483A2 (;)
 ;; have used the memory at HERE before.  At the end of the input the name
 ;; is empty.
 6A 00                       ; push 0
-E8 05 FF FF FF              ; call token (rel32 = 0x2D7 - 0x3D2) ; ( -- c-addr u )
+E8 0A FF FF FF              ; call token (rel32 = 0x29B - 0x391) ; ( -- c-addr u )
 91                          ; xchg eax, ecx                 ; ecx = u
-BD 00 90 05 08              ; mov ebp, STATE
-8B 7D 10                    ; mov edi, [ebp+16]             ; HERE = the new header
+BB 00 90 05 08              ; mov ebx, STATE
+8B 7B 10                    ; mov edi, [ebx+16]             ; HERE = the new header
 89 F8                       ; mov eax, edi
-87 45 08                    ; xchg eax, [ebp+8]             ; set LATEST and get its old address
-AB                          ; stosd                         ; link: one i386 pointer
-31 C0                       ; xor eax, eax
-AA                          ; stosb                         ; flags: 0
+87 43 08                    ; xchg eax, [ebx+8]             ; set LATEST and take its old value
+AB                          ; stosd                         ; link
+92                          ; xchg eax, edx                 ; take the zero high half of u
+AA                          ; stosb                         ; flags = 0
 89 C8                       ; mov eax, ecx
 AA                          ; stosb                         ; nlen
-56                          ; push esi                      ; movsb needs esi
-8B 36                       ; mov esi, [esi]                ; esi = c-addr
-F3 A4                       ; rep movsb                     ; the name: ecx bytes; ecx ends as 0
-5E                          ; pop esi
-89 7D 10                    ; mov [ebp+16], edi             ; HERE = the first byte after the name
-41                          ; inc ecx                       ; ecx = 1
-89 4D 00                    ; mov [ebp], ecx                ; STATE = 1: compiling
-83 C6 08                    ; add esi, 8                    ; forget c-addr,
-E9 9C FD FF FF              ; jmp drop (rel32 = 0x198 - 0x3FC) ; and drop u: the stack is as it was
+AD                          ; lodsd                         ; eax = c-addr, esi points at its high half
+96                          ; xchg eax, esi                 ; save the stack position while copying
+F3 A4                       ; rep movsb                     ; the name: ecx bytes, leaving ecx = 0
+96                          ; xchg eax, esi                 ; restore the stack position
+AD                          ; lodsd                         ; discard the address's high half
+89 7B 10                    ; mov [ebx+16], edi             ; HERE follows the name
+41                          ; inc ecx
+89 0B                       ; mov [ebx], ecx                ; STATE = 1: compiling
+E9 1B FE FF FF              ; jmp drop (rel32 = 0x1D1 - 0x3B6)   ; restore the top from before token

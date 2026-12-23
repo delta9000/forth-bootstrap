@@ -21,8 +21,8 @@
 #                after it does not run;
 #   /wide.kaem   "probe exit300": builder-hex0 stores 300 << 8 unmasked, of
 #                which kaem reads bits 8 to 15, so "Subprocess error 44".
-# Four processes deep (shell, kaem, kaem, command), as the one-boot route
-# will be.
+# Four processes deep (shell, kaem, kaem, command). The one-boot route
+# needs only three because the shell starts the compiled kaem directly.
 #
 # Boot 2, a command that is not there.  /kaem.run names /no-such-program.
 # tinycc/m2libc-kaem.c's guard answers -1 without calling execve, and

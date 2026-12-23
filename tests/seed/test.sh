@@ -73,7 +73,9 @@ run() {
     ec=0; trace_error=
     if [ "$STRACE" = 1 ]; then
         (cd "$W" && timeout 60 strace -f -o trace "$SEED" "$@" > out) || ec=$?
-        trace_error=$(python3 -I "$ROOT/tests/seed/strace-check.py" "$W/trace" "$opens") || true
+        if ! trace_error=$(python3 -I "$ROOT/tests/seed/strace-check.py" "$W/trace" "$opens" 2>&1); then
+            trace_error=${trace_error:-"strace checker failed"}
+        fi
     else
         (cd "$W" && timeout 60 "${runner[@]}" "$SEED" "$@" > out) || ec=$?
     fi
@@ -189,6 +191,8 @@ echo "----- token -----"
 check "\\ comments are skipped" 0 'ABCDE' prelude \
     $'\\ 90 emit this line is a comment\n65 emit\n\\\n66 emit \\ trailing 90 emit\n: a\\b 67 emit ; a\\b\n: \\\\ 68 emit ; \\\\ \n69 emit \\'
 check "a \\ comment ended by the end of the file" 0 'A' prelude $'65 emit \\ 66 emit'
+check "token returns zero twice at EOF in a comment" 0 "$Z8$Z8" prelude \
+    "${DOT8}"$': twice token .8 drop token .8 drop ; twice \\ no newline'
 
 # Space, tab, LF and CR separate tokens; so does every byte from 1 to 32, and
 # bytes from 127 up are token characters.
@@ -199,6 +203,8 @@ check "bytes 1 to 32 are whitespace, 127 and above are not" 0 'AB' prelude \
 # A 255-byte token is looked up; a 256-byte one is fatal, and its message is
 # 256 bytes, "?" and a newline: 258 bytes.
 n255=$(printf 'a%.0s' $(seq 255))
+check "a \\ comment skips CR and 256 token bytes up to LF" 0 'A' prelude \
+    $'\\\r'"${n255}a"$'\n65 emit'
 check "a 255-byte token is looked up" 0 'A' prelude ": $n255 65 emit ; $n255"$'\n'
 check "a 255-byte unknown token: 257-byte message" 2 "$n255?\n" same "$n255 "
 check "a 256-byte token is fatal: 258-byte message" 2 "${n255}a?\n" prelude "${n255}a 65 emit"$'\n'
@@ -212,6 +218,8 @@ check "0, 2^63 and 2^64-191 are exact" 0 "$Z8"'\x00\x00\x00\x00\x00\x00\x00\x80\
     "${DOT8}0 .8 9223372036854775808 .8 18446744073709551425 .8"$'\n'
 check "the same three as compiled literals" 0 "$Z8"'\x00\x00\x00\x00\x00\x00\x00\x80\x41\xff\xff\xff\xff\xff\xff\xff' prelude \
     "${DOT8}: n0 0 ; : n1 9223372036854775808 ; : n2 18446744073709551425 ; n0 .8 n1 .8 n2 .8"$'\n'
+check "two compiled literals and a call preserve the cell below them" 0 "$A8$B8"'C' prelude \
+    "${DOT8}67 : pair $A $B swap ; pair .8 .8 emit"
 check "numbers wrap past 2^64" 0 "$Z8"'\x41\x00\x00\x00\x00\x00\x00\x00\x41\x00\x00\x00\x00\x00\x00\x00' prelude \
     "${DOT8}18446744073709551616 .8 18446744073709551681 .8 : w 36893488147419103297 ; w .8"$'\n'
 check "leading zeros and 4294967296" 0 '\x07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00' prelude \
@@ -298,6 +306,8 @@ echo "----- token, find, key, : and ; -----"
 check "token find: a found word's xt runs" 0 'A' prelude \
     "${TICK}"$'65 tick emit state 600 + ! : run state 600 + @ >r ; run\n'
 check "find: a miss is a whole cell of 0" 0 "$Z8" prelude "${DOT8}${TICK}"$'tick no-such-word .8\n'
+check "find: a length of 65539 does not match dup" 0 "$Z8" prelude \
+    "${DOT8}"$': t token 65536 + find .8 ; t dup\n'
 check "find: the newest definition wins" 0 'AB' prelude $': w 65 emit ; w : w 66 emit ; w\n'
 check "find: a word is findable inside its own definition" 0 'A' prelude $': again again ; 65 emit\n'
 check "find: any address, exact length, exact case" 0 "$F8$Z8$Z8$Z8" prelude \
