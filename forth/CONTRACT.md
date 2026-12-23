@@ -474,6 +474,13 @@ seed. The seed builds kaem, which runs the rest of the build.
 `tests/tinycc/one-boot-check.sh` boots the disk and compares all 32
 exports (section 9).
 
+This section describes the default boot. With `--forth` the
+[sector Forth](../boot/README.md) and its source replace everything
+before sector 175. The kernel starts with the same 854-byte ELF
+registered as `/seed-forth`. The stream omits the `/seed` directory,
+`/seed/000-seed.hex0` and the `hex0` command. The first Forth job,
+kaem script and export checks are unchanged.
+
 ### 7.1 The disk
 
 The disk starts with builder-hex0's stage 1, its stage-2 hex0 source

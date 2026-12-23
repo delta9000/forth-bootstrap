@@ -5,10 +5,16 @@ it builds the command runner, eleven tools and the first TinyCC.
 The build continues until TinyCC and its libraries match the bytes
 published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
 
-The host puts one executable on the initial disk, the 512-byte boot
-sector of builder-hex0. It assembles the rest of the kernel from hex0
-text. The kernel's built-in `hex0` then assembles `seed/000-seed.hex0`
-into `/seed-forth`. The shell needs just three commands.
+You can now [boot straight into Forth](boot/README.md). The BIOS
+loads a **512-byte Forth** that reads source from disk and assembles
+both a 3,568-byte kernel and the same 854-byte Forth in RAM. This
+route skips hex0 entirely. Try `python3 boot/build.py --run` to see
+it print 42, or use `tests/tinycc/one-boot-check.sh --forth` for TinyCC.
+
+The default boot starts with builder-hex0's 512-byte sector.
+It assembles the rest of the kernel from hex0 text. The kernel's
+built-in `hex0` then assembles `seed/000-seed.hex0` into `/seed-forth`.
+The shell needs just three commands.
 
 ```text
 hex0 /seed/000-seed.hex0 /seed-forth
@@ -69,17 +75,23 @@ Why it is built this way:
   builder-hex0 as the kernel, Mes's and stage0's C libraries as sources,
   live-bootstrap's own step scripts.  Each one this route does not rewrite
   is code nobody has to review again for it.
-- Every byte of machine code written here by hand carries its instruction
-  as a comment and is checked against GNU `as` on those comments: the seed
-  (`tests/seed/asm-check.py`), the Forth system's own code
-  (`tests/forth/asm-check.py`) and the compiler's encoders
-  (`tests/cc/asm-check.py`).
+- The seed, the Forth library and the compiler carry instruction comments
+  beside their machine code. The `asm-check.py` checks in `tests/seed/`,
+  `tests/forth/` and `tests/cc/` assemble those comments with GNU `as`.
+  [The sector test](boot/test.py) also compares guest RAM with the
+  output of a separate Forth model.
 
 Most of this code was written with AI models under my direction;
 HISTORY.md records how.  I am reviewing it chapter by chapter through the
 book.
 
 ## What you trust
+
+The table describes the default boot. With `--forth`, GNU `as` and
+`ld` build the sector from [sector.s](boot/sector.s). The host uses
+Python to read the pinned live-bootstrap archive directly. The guest
+assembles the [adapted kernel](boot/kernel.fth) and [seed](boot/elf.fth)
+from source. The BIOS, CPU, emulator and source inputs still matter.
 
 | What | Why it is there |
 |---|---|
@@ -98,7 +110,8 @@ Each directory has a README that says where to start.
 
 | Directory | What is in it |
 |---|---|
-| `seed/` | `000-seed.hex0`, the Forth, written directly as annotated hex0 (the only source of it); `SPEC.md`; `build.sh`, which assembles it on the host |
+| [`boot/`](boot/README.md) | The 512-byte Forth, the x86 assembler written in it, the kernel and seed sources, a model and guest checks |
+| `seed/` | `000-seed.hex0`, the i386 Forth written directly as annotated hex0 for the default route; `SPEC.md`; `build.sh`, which assembles it on the host |
 | `forth/` | `010-lib.fth`, the Forth library on the seed's 21 machine-code words; `020-cc-arena.fth`, the faster primitives and the compiler's arena; `layers.fth`, the compiler's load list; `CONTRACT.md`; `test-010-lib.fth`, the library's test |
 | `cc/` | the C compiler in Forth, loaded in numeric order (`030-cc-io.fth` to `119-cc-runtime.fth`), and the tests of its first layers |
 | `tinycc/` | what the seed is asked to build and how: the two build scripts, the jobs and drivers, the C shims, the boot's disk writer, the replay of live-bootstrap's step (`tinycc/README.md`) |

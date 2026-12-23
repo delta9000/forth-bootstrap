@@ -9,6 +9,7 @@ own license.
 
 | What | Where | From | License |
 |---|---|---|---|
+| Kernel port and x86 vocabulary | `boot/kernel.fth`, `boot/x86.fth` | Richard Masters' [builder-hex0 stage 2](https://github.com/ironmeld/builder-hex0/blob/a2781242d19e6be891b453d8fa827137ab5db31a/builder-hex0-x86-stage2.hex0) | [MIT](boot/LICENSE-kernel) |
 | hex0-seed (229 bytes; assembles builder-hex0's stage 1 and the reference seed on the host) | `vendor/stage0-posix/bootstrap-seeds` | [stage0-posix](https://github.com/oriansj/stage0-posix) / [bootstrap-seeds](https://github.com/oriansj/bootstrap-seeds) | GPL-3.0-or-later |
 | mescc-tools-extra (`catm`, `match`, `mkdir`, `cp`, `rm`, `chmod`, `sha256sum`, `untar`, `ungz`) and M2libc, compiled by the seed (`tinycc/build-tools.sh`) | `vendor/stage0-posix/mescc-tools-extra`, `vendor/stage0-posix/M2libc` | stage0-posix | GPL-3.0-or-later |
 | kaem, compiled by the seed, and its test scripts | `vendor/mescc-tools/Kaem` | [mescc-tools](https://github.com/oriansj/mescc-tools) | GPL-3.0-or-later |

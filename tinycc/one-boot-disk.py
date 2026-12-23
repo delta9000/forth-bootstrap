@@ -5,6 +5,11 @@ The host supplies stage 1 in executable form and the rest as sources
 and scripts.
 
     python3 -I tinycc/one-boot-disk.py OUT STAGE1
+    python3 -I tinycc/one-boot-disk.py OUT PREFIX --forth
+
+With --forth, PREFIX already contains the Forth sector and the source
+it reads, padded to sector 175. Omit the hex0 input file and command.
+Read the pinned live-bootstrap tarball directly so no host seed is needed.
 
 Run from the repository root.  OUT is a directory; STAGE1 is builder-hex0's
 stage 1 as hex0-seed assembled it.  forth/CONTRACT.md, section 7, is
@@ -51,7 +56,7 @@ disk.img  the disk, laid out as live-bootstrap's lib/generator.py lays it
     out: STAGE1, the stage-2 hex0 source, zeros to sector 175, the items,
     zeros to 64 MiB.
 """
-import os, sys
+import os, sys, tarfile
 
 IN = "build-out/tinycc-inputs"
 BH = "builder-hex0-a2781242d19e6be891b453d8fa827137ab5db31a"
@@ -142,7 +147,7 @@ def seed_runs():
     return out
 
 
-def script():
+def script(lines):
     env = [l for l in lines("steps/env") if l[:1].isupper() and "=" in l]
     seed = [l for l in lines("seed/seed.kaem")
             if l.split("=")[0] in ("NYACC_PKG", "MES_PKG", "MES_PREFIX")]
@@ -195,15 +200,17 @@ def tree(root):
     """Every regular file under root, as repository paths."""
     found = []
     for d, ds, fs in os.walk(root):
-        ds.sort()
+        # A submodule's .git may be a host path or a repository tree.
+        ds[:] = sorted(name for name in ds if name != ".git")
         found += [os.path.join(d, f) for f in sorted(fs)
-                  if os.path.isfile(os.path.join(d, f)) and not os.path.islink(os.path.join(d, f))]
+                  if f != ".git" and os.path.isfile(os.path.join(d, f)) and not os.path.islink(os.path.join(d, f))]
     return found
 
 
-def repository_files():
+def repository_files(forth):
     """What the boot reads from the repository, each at its own path."""
-    files = ["seed/000-seed.hex0", "forth/layers.fth"]
+    files = [] if forth else ["seed/000-seed.hex0"]
+    files.append("forth/layers.fth")
     files += [l.split()[1] for l in open("forth/layers.fth") if l.startswith("include ")]
     files += ["tinycc/tcc-compile.fth", "tinycc/tool-compile.fth",
               "tinycc/jobs/tcc-first.fth", "tinycc/jobs/tool.fth",
@@ -218,9 +225,29 @@ def repository_files():
     return files
 
 
-def items(out):
-    """The list's lines: directories, files, then the three commands."""
-    files = [(p, "/" + p) for p in repository_files()]
+def from_archive(out):
+    """Read only the inputs to script() and the published checksums."""
+    with tarfile.open(f"{IN}/{LB}.tar.gz") as archive:
+        def read(path):
+            return archive.extractfile(f"{LB}/{path}").read()
+
+        job = script(lambda path: read(path).decode().splitlines())
+        with open(f"{out}/published.sha256", "wb") as sums:
+            sums.write(read("steps/tcc-0.9.26/tcc-0.9.26.x86.checksums"))
+
+        # The guest's stock untar reads only the 100-byte name field.
+        # tarfile joins it to the ustar prefix, hiding potential collisions.
+        roots = set()
+        for member in archive.getmembers():
+            archive.fileobj.seek(member.offset_data - 512)
+            name = archive.fileobj.read(100).split(b"\0", 1)[0]
+            roots.add(name.split(b"/", 1)[0].decode())
+    return job, roots
+
+
+def items(out, roots, forth):
+    """Directories, files, then the shell commands."""
+    files = [(p, "/" + p) for p in repository_files(forth)]
     files += [(f"{IN}/{a}", f"/external/distfiles/{a}") for a in ARCHIVES]
     files += [(f"{out}/distfiles.SHA256SUM", "/external/distfiles.SHA256SUM"),
               (f"{out}/start.fth", LIB),
@@ -236,19 +263,22 @@ def items(out):
     # The stock untar leaves the archive's long-named files in /, under
     # their last component; none may take the name of a directory there.
     top = {d.split("/")[1] for d in dirs}
-    stray = top & set(os.listdir("build-out/tinycc/lb-boot")) - {LB}
+    stray = top & roots - {LB}
     assert not stray, f"the stock untar would overwrite {stray} in /"
-    return ([f"d {d}" for d in dirs] + [f"f {p} {n}" for p, n in files]
-            + ["x hex0 /seed/000-seed.hex0 /seed-forth",
-               f"x /seed-forth {LIB}",
-               "x /x86/bin/kaem --verbose"])
+    commands = [f"x /seed-forth {LIB}", "x /x86/bin/kaem --verbose"]
+    if not forth:
+        commands.insert(0, "x hex0 /seed/000-seed.hex0 /seed-forth")
+    return [f"d {d}" for d in dirs] + [f"f {p} {n}" for p, n in files] + commands
 
 
-def image(stage1, lst):
+def image(stage1, lst, forth):
     img = bytearray(open(stage1, "rb").read())
-    img += open(f"{IN}/{BH}/builder-hex0-x86-stage2.hex0", "rb").read()
-    assert len(img) <= 175 * 512, "the two stages pass sector 175"
-    img += bytes(175 * 512 - len(img))
+    if forth:
+        assert len(img) == 175 * 512, "wrong Forth prefix length"
+    else:
+        img += open(f"{IN}/{BH}/builder-hex0-x86-stage2.hex0", "rb").read()
+        assert len(img) <= 175 * 512, "the two stages pass sector 175"
+        img += bytes(175 * 512 - len(img))
     for line in lst:
         kind, rest = line[0], line[2:]
         if kind == "d":
@@ -264,14 +294,22 @@ def image(stage1, lst):
 
 
 def main():
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--forth"]):
+        sys.exit("usage: one-boot-disk.py OUT STAGE1 | OUT PREFIX --forth")
     out, stage1 = sys.argv[1:3]
+    forth = len(sys.argv) == 4
     os.makedirs(out, exist_ok=True)
     with open(f"{out}/start.fth", "wb") as f:
         f.write(open("forth/010-lib.fth", "rb").read())
         f.write(b"\n")
         f.write(open("tinycc/jobs/build-kaem.fth", "rb").read())
+    if forth:
+        job, roots = from_archive(out)
+    else:
+        job = script(lines)
+        roots = set(os.listdir("build-out/tinycc/lb-boot"))
     with open(f"{out}/one-boot.kaem", "w") as f:
-        f.write(script())
+        f.write(job)
     # tinycc/SOURCES, with the paths the archives have in the boot
     sources = open("tinycc/SOURCES").read()
     assert sources.count(f"  {IN}/") == len(ARCHIVES)
@@ -279,13 +317,14 @@ def main():
         f.write(sources.replace(f"  {IN}/", "  /external/distfiles/"))
     with open(f"{out}/export.list", "w") as f:
         f.write("\n".join(EXPORT) + "\n")
-    lst = items(out)
+    lst = items(out, roots, forth)
     with open(f"{out}/one-boot.list", "w") as f:
         f.write("\n".join(lst) + "\n")
     with open(f"{out}/disk.img", "wb") as f:
-        f.write(image(stage1, lst))
+        f.write(image(stage1, lst, forth))
     n = sum(l.startswith("d ") for l in lst)
-    print(f"one-boot-disk: {n} directories, {len(lst) - n - 3} files, no program among them")
+    count = sum(l.startswith("f ") for l in lst)
+    print(f"one-boot-disk: {n} directories, {count} files, no program among them")
 
 
 main()

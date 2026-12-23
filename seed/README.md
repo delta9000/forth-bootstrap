@@ -7,6 +7,11 @@ with stage0-posix's `hex0-seed`. The seed reads a library and a compiler
 from Forth files. That compiler builds kaem, eleven tools and the first
 TinyCC.
 
+The [direct Forth boot](../boot/README.md) assembles the same ELF
+from [Forth source](../boot/elf.fth). Its 512-byte Forth uses 16-bit
+cells. It hands the compiler jobs over to the 854-byte Forth described
+here.
+
 `SPEC.md` is its specification: the 21 words, 64-bit cells on a
 32-bit machine, how it reads its input by file name, its memory map and
 its system calls (`brk`, `open`, `read`, `write`, `exit`).

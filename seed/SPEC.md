@@ -7,8 +7,10 @@ dictionary link (section 6).
 `./check-all.sh` runs the checks of section 13 as steps
 01 to 03, 09, 14 and 15.
 
-The seed runs on builder-hex0 after its built-in hex0 assembler has
-read the seed source. It loads the compiler that builds the first tcc.
+This document follows the default boot on builder-hex0, whose built-in
+hex0 assembler reads the seed source. The [direct Forth boot](../boot/README.md)
+builds the same ELF from Forth text. In both cases the seed loads
+the compiler that builds the first tcc.
 `forth/CONTRACT.md` specifies the Forth files that are loaded on top of
 this seed, and the boot.
 
