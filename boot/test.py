@@ -79,6 +79,8 @@ def check_llvm(folder, sector):
         print("skipping second assembler (llvm-mc unavailable)")
         return
     code = (build.HERE / "sector.s").read_text()
+    # Spell out the register width in real mode for LLVM.
+    code = code.replace("    pusha\n", "    pushaw\n").replace("    popa ", "    popaw ")
     # LLVM spells the 16-bit far jump in AT&T syntax.
     code = code.replace("ljmp 8,boot32",
                         ".att_syntax prefix\nljmp $8, $boot32\n.intel_syntax noprefix")
@@ -119,10 +121,29 @@ def check_sector(folder, first):
         stop_at(qemu, halt)
         if read(qemu, 0xB8F00, 4)[::2] != b"42":
             raise AssertionError("twice.fth did not write 42 to the VGA screen")
+    # The book decodes the first definition before any library runs.
+    # Check all 28 bytes, both cursors and the value saved by the scanner.
+    with guest(folder, build.prefix(first, b": twice dup + ; 21 twice\n")) as qemu:
+        stop_at(qemu, halt)
+        expected = bytes.fromhex("""
+            d7 7d 00 00
+            00 05 74 77 69 63 65
+            6a 00 e8 3b 7d fd ff
+            6a 00 e8 6a 7d fd ff
+            c2 04 00
+        """)
+        if read(qemu, snapshot.BASE, len(expected)) != expected:
+            raise AssertionError("dictionary differs from the book's first twice")
+        cells = [snapshot.number(read(qemu, a, 8)) for a in (0x8059008, 0x8059010, 0x8058FF0)]
+        if cells != [0x30004, 0x3001C, 42]:
+            raise AssertionError(f"wrong LATEST, HERE or answer after twice: {cells}")
+    print("the sector compiled the 28 bytes of twice and left 42 on the stack")
+
     # Cross a disk sector inside a comment, then inside a 255-byte name.
     # Check early binding, name lookup before numbers, carry and wraparound.
     name = b"z" * 255
     text = (b" " * 508 + b"\\ ignore this\n").ljust(1010) + b": " + name + b" 4294967295 ; "
+    text += b": " + name[:-1] + b"y 99 ; 1 4104 ! "
     text += name + b""" 1 + 4096 !
         : x 18446744073709551615 ; : old x ; : x 1 ; x old + 4104 !
         : 42 9223372036854775808 ; 42 4112 !
@@ -133,14 +154,26 @@ def check_sector(folder, first):
         expected = (2**32, 0, 2**63, 5)
         if read(qemu, 4096, 32) != b"".join(n.to_bytes(8, "little") for n in expected):
             raise AssertionError("unexpected sector arithmetic or lookup")
-    print("sector wrote 42 to VGA and passed the 64-bit cell and lookup checks")
+    # An oversized definition must leave both dictionary cursors alone. If
+    # the length wrapped to zero the sector would lay down a new header.
+    with guest(folder, build.prefix(first, b": " + name + b"z 99 ;\n")) as qemu:
+        stop_at(qemu, halt)
+        latest = snapshot.number(read(qemu, 0x8059008, 8))
+        here = snapshot.number(read(qemu, 0x8059010, 8))
+        if (latest, here) != (0x7DD7, snapshot.BASE):
+            raise AssertionError(f"oversized name changed LATEST={latest:#x} or HERE={here:#x}")
+    print("sector wrote 42 to VGA and passed the 64-bit cell, name and lookup checks")
 
 
 def check_call(data, names, caller, callee):
     # PUSH 0 and CALL rel32 occupy seven bytes. The offset starts at byte 3.
     address = names[caller]
     start = address - snapshot.BASE
-    for i in range(64):
+    # Bound the search by the next visible header, or the saved head
+    # in the final cell if we are checking the last entry (enter).
+    end = min((xt - 6 - len(name) for name, xt in names.items() if xt > address),
+              default=snapshot.BASE + len(data) - 8)
+    for i in range(end - address - 6):
         if data[start+i:start+i+3] == b"\x6a\x00\xe8":
             delta = int.from_bytes(data[start+i+3:start+i+7], "little", signed=True)
             if address + i + 7 + delta == names[callee]:
@@ -182,6 +215,7 @@ def check_dictionary(folder, demo):
         if snapshot.counter(resident, words) != 0:
             raise AssertionError("runs must start at zero")
         check_call(resident, words, "token", "key")
+        check_call(resident, words, "token", "too-long")
         check_call(resident, words, "enter", "resume")
         # LATEST still includes the temporary assembler. Follow its links too.
         latest = read(qemu, 0x8059008, 8)
@@ -211,6 +245,49 @@ def check_dictionary(folder, demo):
     print("observed the same cell[] and + before the kernel started")
 
 
+def check_jobs(folder, prefix):
+    # A and B prove both redirects ran. The custom compiler adds one
+    # to 66 as it compiles probe, so the third character must be C.
+    patch = b"""\
+: first + ;
+: second + 1+ ;
+' cell[] ' first native!   1 64 cell[] emit
+' cell[] ' second native!  1 64 cell[] emit
+: bump, 1+ push-imm64, ;
+' bump, is compile-literal
+: probe 66 ;
+probe emit 10 emit
+"""
+    # Check the old targets before trying to execute them. The guard
+    # itself compiles no literals. D requires both 60 and 1*8 + 60.
+    check = b"""\
+: require ?exit bye ;
+' cell[] c@ $E9 <> require
+literal-hook @ default-literal = require
+: base 60 ;
+1 base cell[] emit 10 emit
+"""
+    # The longest valid name emits E. A 256th byte must end this job
+    # with a diagnostic before F, leaving the next job free to emit G.
+    name = b"z" * 255
+    limit = b": " + name + b" 69 ; " + name + b" emit 10 emit\n: " + name + b"z 70 ; 70 emit\n"
+    jobs = [("patch", patch), ("check", check), ("limit", limit), ("recover", b"71 emit 10 emit\n")]
+    image = bytearray(prefix)
+    for job, text in jobs:
+        image += f"src {len(text)} /{job}.fth\n".encode() + text
+        image += f"/seed-forth /{job}.fth\n".encode()
+    (folder / "jobs.img").write_bytes(image.ljust(build.DISK_SIZE, b"\0"))
+    log = build.console(folder, "file=jobs.img,format=raw")
+    # The console wraps the oversized token at 80 columns.
+    diagnostic = b"\n".join([b"z" * 80] * 3 + [b"z" * 16 + b"?"])
+    outputs = [b"ABC", b"D", b"E\n" + diagnostic, b"G"]
+    expected = b"".join(f"src\n/{job}.fth\n/seed-forth\n/{job}.fth\n".encode() + value + b"\n"
+                        for (job, _), value in zip(jobs, outputs))
+    if expected + b"Build finished.\n" not in log:
+        raise AssertionError(f"unexpected job results: {log[-600:]!r}")
+    print("jobs restored both redirects and the literal compiler, then recovered from a long name")
+
+
 def main(folder):
     first = build.sector(folder)
     build.pinned("sector.bin", first)
@@ -221,6 +298,7 @@ def main(folder):
     demo = build.demo(prefix)
     check_dictionary(folder, demo)
     build.run(demo)
+    check_jobs(folder, prefix)
     check_retries(folder, prefix)
 
 

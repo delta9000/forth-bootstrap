@@ -13,14 +13,16 @@ start:
     mov sp,0x7c00
     sti
     # BIOS extended reads take a disk address packet at DS:SI.
-    # Assume the BIOS preserves DS:SI, CX and DL on success.
+    # Save CX, SI and DL around each read. The BIOS must preserve DS.
     # Read 64 sectors each from LBA 1, 65, 129 and 193. They form one
     # contiguous input stream at 0x40000 through 0x5ffff in RAM.
     mov si,offset dap
     mov cx,4
 read:
     mov ah,0x42
+    pusha
     int 0x13
+    popa                     # Preserve the carry flag from the BIOS.
     jc fail
     # One addition updates two adjacent bytes in the packet. Add 8 to
     # the segment's high byte (32 KiB) and 64 to the low byte of the LBA.
@@ -55,10 +57,10 @@ gdt:
 
 .code32
 boot32:
-    mov al,16
-    mov ds,eax
-    mov ss,eax
-    mov es,eax
+    mov cl,16                # LOOP left CX zero. Selectors use its low 16 bits.
+    mov ds,ecx
+    mov ss,ecx
+    mov es,ecx
     # Flat 32-bit physical addresses, paging off. The return stack grows
     # down from 0x30000 and new code grows up from there toward the input.
     # The data stack grows down from sys. Provide RAM through sys+47.
@@ -70,7 +72,7 @@ boot32:
     pop ecx
     # Clear six eight-byte cells. Each small store leaves the rest zero.
     # +0 mode (0 interpret, 1 compile)    +8 newest header
-    # +16 next free byte (HERE)         +24 last header examined
+    # +16 next free byte (HERE)         +24 saved by find in reader.fth
     # +32 next input byte               +40 BIOS drive
     rep stosd
     mov [esi+40],dl
@@ -108,7 +110,6 @@ pushed:
 search:
     test ebx,ebx
     jz number
-    mov [ebp+24],ebx
     movzx eax,byte ptr [ebx]
     cmp [ebx+1],cl
     jne miss
@@ -205,15 +206,17 @@ skip:
     jbe skip
     cmp al,92
     je comment
-    lea edi,[esi-1]
+    push esi                 # Just past the first character.
     xor ecx,ecx
 collect:
-    inc ecx
+    inc cl                   # A name length must fit in one byte.
+    jz error                 # Stop on the 256th byte, before writing a header.
     lodsb
     cmp al,32
     ja collect
     mov [ebp+32],esi
-    mov esi,edi
+    pop esi
+    dec esi                  # Point at the first character.
     ret
 comment:
     lodsb
@@ -232,6 +235,7 @@ comment:
 
 # Packet size and reserved byte, sector count, offset, segment, then LBA.
 # The upper four bytes of the LBA double as dup's null previous pointer.
+.balign 4
 dap:
     .word 16,64,0,0x4000
     .quad 1

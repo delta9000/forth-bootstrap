@@ -16,7 +16,8 @@
 : apply-patch native! ;
 : native!  >r dup remember r> apply-patch ;
 
-\ The only arithmetic used on the way back is the sector's own +.
+\ Leave the words on this path unpatched. Only the sector's own +
+\ does arithmetic here. Even 1- might still jump into cleared code.
 : unpatch
   used @ 0= ?exit
   used @ -16 + used !
@@ -26,6 +27,10 @@
 \ A job can also redirect the library's deferred literal compiler.
 ' push-imm64, constant default-literal
 ' compile-literal defer-code-size + constant literal-hook
+\ Both ends of this redirect live in the resident dictionary.
+\ Like key, the token error handler switches when files become usable.
+' too-long constant overflow-xt
+' unknown constant unknown-xt
 variable runs
 : resume
   unpatch
@@ -34,6 +39,7 @@ variable runs
   $805A000 here-addr !
   0 include-depth !
   1 arg 0 0 open dup 0< if, 1 die then, input !
+  overflow-xt unknown-xt apply-patch
   runs @ 1+ runs !
   start-files
   interpret ;

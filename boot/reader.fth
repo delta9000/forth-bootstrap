@@ -10,6 +10,13 @@
 1 latest @ c!
 : ] 1 state ! ;
 
+\ There are no system calls yet. An oversized token stops the boot.
+\ The wrapper leaves room for a jump. Once the kernel can write to
+\ the console, resume redirects too-long to the library's unknown.
+code: halt
+244 c,                        \ hlt
+: too-long halt ;
+
 \ ( -- addr u ) Save the old top and keep the length in ECX.
 \ Call key with the buffer address on top. This leaves the address
 \ beneath the byte, even when the library redirects key to file-key.
@@ -56,7 +63,9 @@ code: token
 65 c,                         \ inc ecx
 132 c, 237 c,                 \ test ch, ch
 116 c, 239 c,                 \ jz 5b
-244 c,                        \ hlt
+\ The address is already on the stack. Put 256 on top for unknown.
+145 c,                        \ xchg eax, ecx
+] too-long [
 
 \ ( addr u -- xt | 0 ) The zero high half of LATEST acts as a tag
 \ with a full link. For a short link, bits 1..7 hold the distance
