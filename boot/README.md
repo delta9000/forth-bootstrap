@@ -41,6 +41,23 @@ and skip the assembler and linker. The script boots a temporary copy.
 On the raw console, the kernel also reports `ERROR: no hda writes!`
 after finishing. The demo prints to the screen and leaves the disk alone.
 
+### Can the sector do the addition on its own?
+
+Yes. Put [twice.fth](twice.fth) immediately after the same sector.
+Now the whole disk fits in **1 KiB**. It has no kernel or ELF.
+The sector reads `15` in hex, doubles it, then prints the two
+decimal digits. The program returns to the halt loop at `7CB0`.
+Press Ctrl+A, then X to leave QEMU.
+
+```sh
+cat build-out/boot/sector.bin boot/twice.fth > build-out/boot/twice.img
+truncate -s 1024 build-out/boot/twice.img
+qemu-system-x86_64 -accel tcg -nic none -m 32M -nographic -drive file=build-out/boot/twice.img,format=raw
+```
+
+Change `15 twice` to `16 twice` and rebuild those two sectors.
+Predict the output before booting again.
+
 ## Follow one instruction
 
 Find `eax ebx mov,` in [kernel.fth](kernel.fth). It copies EBX into

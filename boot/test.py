@@ -118,6 +118,19 @@ def main(folder):
     sector = build.sector(folder)
     build.pinned("sector.bin", sector)
     check_llvm(folder, sector)
+    # The two-sector demo finishes by jumping to the sector's own halt loop.
+    demo = (build.HERE / "twice.fth").read_bytes()
+    if len(demo) > 512:
+        raise AssertionError("twice.fth no longer fits in the second sector")
+    for n in range(50):
+        text = demo.replace(b"15 twice show", f"{n:X} twice show".encode())
+        machine = model.Machine().run(text)
+        if machine.output != f"{2 * n:02}\r\n ".encode() or machine.stack:
+            raise AssertionError(f"twice.fth failed to print twice {n}")
+        if machine.entry != 0x7C00 + sector.index(b"\xfa\xf4\xeb\xfd"):
+            raise AssertionError("twice.fth must end at the CLI before the halt loop")
+    print("two-sector demo model printed every even number from 00 to 98")
+
     # Split a comment and a maximum-length name across sector boundaries.
     name = b"z" * 63
     program = (b" " * 508 + b"\\ ignore this line\n").ljust(1010) + b": " + name + b" 42 ; "
