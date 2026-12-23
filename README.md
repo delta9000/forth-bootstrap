@@ -4,19 +4,25 @@
 boot sector** to TinyCC. The BIOS loads eleven Forth words. Source
 on disk adds a library and an x86 assembler. The assembler builds
 a kernel that can run programs and call back into the same Forth.
-A C compiler written in that Forth builds the command runner, eleven
-tools and the first TinyCC. TinyCC then builds its successors.
+A C compiler written in that Forth builds the command runner, two
+unpacking tools, eleven installed tools and the first TinyCC.
+TinyCC then builds its successors.
 The last two compilers and six libraries and startup files match the
 bytes published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
+
+For a short demonstration, use x86 Linux with Python 3, GNU binutils
+and QEMU with SeaBIOS. Allow 4 GiB for the guest.
 
 ```sh
 python3 boot/build.py --run
 ```
 
 Watch the same program print 42, then 44. A counter in the dictionary
-survives both calls. [Run the full build](boot/README.md#reach-tinycc)
-with `--forth` to follow the dictionary through all fifteen jobs.
-This path uses no hex0 and needs no prebuilt Forth.
+survives both calls. To follow the dictionary through all fifteen
+jobs, [fetch the sources](boot/README.md#reach-tinycc) and run
+`./check-all.sh --forth`. This path uses no hex0 and needs no prebuilt
+Forth. The [disk writer](tinycc/one-boot-disk.py) names the 37 vendor
+files it needs. The disk carries 73 files in all, starting at sector 257.
 
 ## The default boot for comparison
 
@@ -98,9 +104,11 @@ book.
 
 The table describes the default boot. With `--forth`, GNU `as` and
 `ld` build the sector from [sector.s](boot/sector.s). Python reads
-the pinned live-bootstrap archive to prepare the job. Forth text on
-disk includes 296 explicit instruction bytes in the words extending
-the sector and the source for an [adapted kernel](boot/kernel.fth).
+the pinned live-bootstrap archive to prepare the job. The 512 bytes
+count the preassembled guest code. Three Forth files extending the
+sector spell out [297 more instruction bytes](boot/README.md#check-the-boot).
+The shared library and compiler contain further handwritten machine
+code. The disk also carries the source for an [adapted kernel](boot/kernel.fth).
 The BIOS, CPU, emulator and source inputs still matter. Both boots
 check the same 31 build products. The remaining export, `/seed-forth`,
 is the resident dictionary on the direct boot and the 854-byte ELF
@@ -142,7 +150,10 @@ for the interfaces a replacement must preserve.
 
 ## Running it
 
-The full suite uses x86-64 Linux with native i386 execution, Bash,
+For the direct Forth boot, follow [Reach TinyCC](boot/README.md#reach-tinycc).
+It uses software emulation by default.
+
+The default builder-hex0 suite uses x86-64 Linux with native i386 execution, Bash,
 coreutils, Python 3, GNU `as` and `objcopy`, `strace`, `bwrap` and
 `gcc -m32`. The boots default to `qemu-system-x86_64` with writable
 `/dev/kvm`.
@@ -190,6 +201,7 @@ tests/tinycc/one-boot-check.sh      # the route: one boot of builder-hex0 from s
 A successful boot ends with the following check.
 
 ```
+one-boot-check: 8 published digests, 23 local build pins, 1 route-specific Forth pin
 one-boot-check: OK, 32 files; live-bootstrap's published tcc-0.9.26 reached on builder-hex0
   in one boot from sources with only stage 1 preassembled
 ```

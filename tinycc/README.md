@@ -9,11 +9,11 @@ publishes. The default boot starts with builder-hex0's 512-byte stage 1.
 Stage 2 and the Forth seed are hex0 text.
 
 The [direct Forth boot](../boot/README.md#reach-tinycc) runs the same
-compiler jobs. Add `--forth` to let the sector start a dictionary that
-stays in RAM across all fifteen jobs. The shell starts at sector 257
-and skips the hex0 command. The library is already loaded, so
+compiler jobs. Run `./check-all.sh --forth` to start
+a dictionary that stays in RAM across all fifteen jobs. The shell
+reads from sector 257. The library is already loaded, so
 `/boot/start.fth` contains just the kaem job. Both boots check the same
-31 build products. The 32nd export, `/seed-forth`, is a dictionary
+31 build products. The remaining export, `/seed-forth`, is a dictionary
 snapshot here and the 854-byte ELF on the default boot described below.
 
 Other routes this repository used to hold (an x86-64 seed, the kernels K0
@@ -227,23 +227,30 @@ The checks around it (`./check-all.sh` steps 08 to 12):
 
 ## One boot on builder-hex0
 
-`tests/tinycc/one-boot-check.sh` (`./check-all.sh` step 15) goes
+By default `tests/tinycc/one-boot-check.sh` (`./check-all.sh` step 15) goes
 from the Forth seed to live-bootstrap's tcc-0.9.26 on builder-hex0 in
 one QEMU boot. The host assembles the 512-byte stage 1.
 Everything else that runs in the guest is assembled or compiled during
 the boot. `forth/CONTRACT.md`, section 7, is the design.
 
 Set `QEMU_ACCEL=tcg` for software emulation. This allows up to an hour
-for the guest, compared with ten minutes under KVM. For this check,
+for the guest, compared with ten minutes under KVM. For the default boot,
 `I386_RUNNER=qemu-i386` runs the i386 programs that prepare the disk
 on hosts without native IA32 support. Both settings leave the disk
 format, guest commands and digest comparisons unchanged.
 
-**The disk.**  `tinycc/one-boot-disk.py` writes it in the layout of
-live-bootstrap's `lib/generator.py`: builder-hex0's stage 1 (assembled by
-hex0-seed), its stage-2 hex0 source and zeros up to sector 175.
-The generated `one-boot.list` names every directory, file and startup
-command that follows. The files include
+**The disk.** The default disk begins with builder-hex0's stage 1,
+its stage-2 hex0 source and zeros up to sector 175. From there
+the shell reads 109 `src` records (35 directories and 74 files), then
+three commands. With `--forth`, 107 records (34 directories and 73
+files) begin at sector 257, followed by two commands. The direct boot
+omits `/seed`, `/seed/000-seed.hex0` and the command that assembles it.
+
+The [disk writer](one-boot-disk.py) names each vendor input explicitly.
+Only 37 C sources and headers are copied from `vendor/`, so a local
+build there adds nothing to the disk. The generated `one-boot.list`
+lists every directory, file and startup command in order. On the
+default boot the files include
 
 - `seed/000-seed.hex0`, the only program the kernel assembles
 - `/boot/start.fth`, the library followed by `tinycc/jobs/build-kaem.fth`
@@ -255,7 +262,7 @@ command that follows. The files include
   `/external`
 - `/kaem.run`, the script for the rest of the build
 
-The disk ends its input stream with three shell commands.
+The default boot runs all three commands. The direct boot runs the last two.
 
     hex0 /seed/000-seed.hex0 /seed-forth
     /seed-forth /boot/start.fth
@@ -272,8 +279,9 @@ The disk ends its input stream with three shell commands.
    arguments. On subsequent seed runs the library reads the job named
    by argument 2. If it returns, `boot-only` exits before the first job
    could run again.
-3. `/kaem.run` starts with `steps/env`'s and `seed.kaem`'s variables,
-   then ours, all before the first `cd`: builder-hex0 cannot change
+3. `/kaem.run` sets the architecture and variables copied from
+   `steps/env` and `seed.kaem`. It runs all fourteen remaining Forth
+   jobs before the first `cd`. builder-hex0 cannot change
    directory back to `/`, and the Forth files name each other relative to
    it.  The seed compiles the tools in `tinycc/build-tools.sh`'s order:
    seven from the disk, and stock `ungz` and `untar`; `sha256sum -c` of
@@ -296,11 +304,24 @@ The disk ends its input stream with three shell commands.
    -static` of `hex0-export`.  Ours, last: `hex0-export /dev/hda` with the
    32 files below.
 
-The host reads the drive (`tinycc/hex0-records.py`) and hashes:
+**Checking the result.** The host checks the console for the startup
+commands, a tool build under kaem and four successful archive checks
+(the three inputs, then TinyCC again). The shell can print
+`Build finished.` even after a failed command.
+
+The guest writes its exports over the front of the disk. Starting at
+sector 0, `tinycc/hex0-records.py` with `--strict export.list` requires
+exactly one nonempty record per listed path, in order, followed by
+`end\n`. Old disk bytes may remain after that marker. The host checks
+eight hashes against live-bootstrap and 23 against `tests/pins/tinycc.sha256`.
+Only `/seed-forth` differs between boots. The table shows the default
+boot. With `--forth`, that file must match the `resident.bin` pin
+in `boot/pins.sha256`. The host also follows the dictionary links to
+check that `runs` holds 15.
 
 | file | expected | the boot |
 |---|---|---|
-| `/seed-forth` | `2f8da5ad…`, hex0-seed's assembly of the same source on the host | same |
+| `/seed-forth` | `2f8da5ad…` (`tests/pins/seed.sha256`, also checked on the host assembly) | same |
 | `/x86/bin/kaem` | `d87baff1…` (pinned: the seed's build on Linux) | same |
 | `/x86/bin/` the eleven tools, `/boot/ungz`, `/boot/untar` | pinned: the seed's builds on Linux | same |
 | `/usr/bin/tcc-mes` | `92d11438…` (pinned; MesCC's is `2b15c85f…`) | same |
@@ -319,12 +340,16 @@ binary but stage 1.  The seed on builder-hex0 compiles the bytes it
 compiles on Linux, for fifteen programs.  The built-in
 `hex0` and the host's hex0-seed assemble the seed alike.
 
-**What the host still does.**  It cuts `/kaem.run` from the pinned kaem
-files (python3), reading live-bootstrap's tree as the seed-built tools of
-`tinycc/build-tools.sh` unpacked it; checks and unpacks builder-hex0's
-archive with those tools; runs hex0-seed for stage 1 and for the
-reference seed; writes the disk; starts QEMU; reads the drive and
-compares.  The seed's builds on Linux are the pins.
+**What the host still does.** On both routes the host checks the three
+archives against `tinycc/SOURCES`, prepares `/kaem.run` with Python,
+writes the disk, runs QEMU and checks the results. On the default route
+the tools built by `tinycc/build-tools.sh` unpack live-bootstrap and
+builder-hex0. The host runs hex0-seed for stage 1 and the reference seed.
+With `--forth`, GNU `as` and `ld` build the pinned Forth sector. Python
+reads the scripts and published checksums directly from live-bootstrap's
+archive. This route needs neither a host seed nor the builder-hex0 archive.
+The Forth text after the sector includes explicit instruction bytes
+for the words that extend it and an adapted kernel written in Forth.
 
 **What it does not show.**
 - No program in the boot has more than 0x20000 bytes of bss (the first
@@ -335,7 +360,9 @@ compares.  The seed's builds on Linux are the pins.
   Trying to start a missing `/x86/bin/kaem` can stop the machine. The
   check times out in that case. Once kaem runs, its own guard handles
   missing programs (`tests/tinycc/kaem-boot-check.sh`).
-- The hashes are taken on the host, from the exported files.
+- The host and its tools, the BIOS, the emulator and the source inputs
+  remain trusted. Matching outputs cannot rule out a defect shared by
+  both builds.
 
 ## The seed and the Forth under the compiler
 
@@ -357,7 +384,7 @@ Two documents specify what runs on builder-hex0 below the C compiler:
   compiled C program), `include`, allocation by `brk`, the boot's disk
   and scripts, and kaem built by the seed.
 
-Every run is `seed-forth forth/010-lib.fth JOB [ARG ...]`.
+On the host each compile starts with `seed-forth forth/010-lib.fth JOB [ARG ...]`.
 
 Checks: `tests/forth/asm-check.py` (the 94 byte lines of
 `forth/` equal GNU as and llvm-mc on their comments),
@@ -410,11 +437,11 @@ is:
 - live-bootstrap at `a49273cb`: the simple-patches, simple-patch and
   checksum-transcriber, and the kaem text and checksums of the junction.
 
-`tinycc/builder-hex0.SOURCES` pins a fourth, builder-hex0 at `a2781242`,
-live-bootstrap's submodule commit: the kernel of the boots.  It has its
-own file because the boot checks `tinycc/SOURCES` whole and builder-hex0's
-archive is not on its disk; the checks that boot verify it with the
-seed-built `sha256sum`.
+The default boot also needs builder-hex0 at `a2781242`, live-bootstrap's
+submodule commit. The host verifies that fourth archive with the
+seed-built `sha256sum` and `tinycc/builder-hex0.SOURCES`. Its checksum
+is separate because the guest checks every archive in `tinycc/SOURCES`
+and the disk omits the builder-hex0 archive.
 
 GitHub generates the live-bootstrap and builder-hex0 archives from the
 commit and does not promise their bytes stay the same.  If one changes,

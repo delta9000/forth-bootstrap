@@ -276,10 +276,10 @@ There is no buffered `key`: input is section 6's, in Forth.
 | `cc/115-cc-native.fth`, `cc-nzero` | Forth, a loop of `c!` |
 | `tinycc/tcc-compile.fth`, `tinycc/tool-compile.fth` | no machine code. They call `cc-arena-map` with 8,388,608, `cc-load-files`, and `open`, `write`, `close` with flags 577 and mode 384 or 493 (`O_WRONLY`, `O_CREAT`, `O_TRUNC` as i386 Linux numbers them) |
 
-A search of every `.fth` file in the repository for `c{`, `code:`,
+A search of the 34 `.fth` files outside `boot/` and `vendor/` for `c{`, `code:`,
 `native!`, runs of `N c,` and `syscall6` finds host code in
 `forth/010-lib.fth` and `forth/020-cc-arena.fth` and in no other file
-the route loads **[measured]** (34 `.fth` files outside `vendor/`).
+the default boot loads **[measured]**.
 `c,` lays data in `forth/020-cc-arena.fth` (the text of `cc-die`'s
 message), `cc/050-cc-lex.fth` (the keyword table), `tinycc/jobs/tool.fth`
 and `tinycc/jobs/build-kaem.fth` (the NUL after a path), and three test
@@ -371,7 +371,7 @@ descriptor `key` reads and ARGV points to the kernel's argument pointers
 
 The library opens JOB and leaves the arguments after it for the job
 (section 6.5). The seed needs just two stores at entry and a `key` that
-fetches its descriptor from memory. In the boot the library and the
+fetches its descriptor from memory. In the default boot the library and the
 first job share one file, `/boot/start.fth` (section 7.2).
 
 ### 6.1 The words
@@ -407,10 +407,8 @@ Because the seed's `token` fetches every byte through `key`'s xt (SPEC
 interpreter, whose next token comes from the new file, and when that
 file ends the rest of the includer's line follows.
 
-The redirection is done once, in the library, as soon as the words it
-needs exist (after the outer interpreter has taken over, where control
-flow is available). The library therefore defines `native!` itself, and
-`forth/020-cc-arena.fth` uses the library's.
+The library redirects `key` once per job. It defines `native!` itself
+so the redirection can happen before `forth/020-cc-arena.fth` loads.
 
 Reading is one `read` per byte. At commit `712024a` a first-tcc run read 360,296 bytes of
 Forth in 360,312 calls **[measured]** (section 9): about 23 ms on
@@ -419,10 +417,12 @@ run takes 0.74 s, 0.06 s of it system time. No buffer is kept.
 
 ### 6.3 The library's last line
 
-The library ends with `include-job`. If `2 arg` is nonzero, `included`
-opens the file it names. When that file ends, reading resumes after
-`include-job`. This is the end of `forth/010-lib.fth` on the host and
-the start of `tinycc/jobs/build-kaem.fth` in the boot.
+The library ends with `start-files`. With ARGV zero it keeps reading
+from memory (section 7). With an argument vector it redirects `key`
+and calls `include-job`. If `2 arg` is nonzero, `included` opens the
+file it names. When that file ends, reading resumes in the first file.
+On the host this is the end of `forth/010-lib.fth`. In either boot
+the next text is the start of `tinycc/jobs/build-kaem.fth`.
 
 ### 6.4 C source by name
 
@@ -468,9 +468,10 @@ source path of 85 bytes. Step 15 checks path independence in the boot
 
 ## 7. The boot
 
-`tinycc/one-boot-disk.py` writes the disk. Only builder-hex0's stage 1
-comes preassembled. The kernel's built-in `hex0` assembles the 854-byte
-seed. The seed builds kaem, which runs the rest of the build.
+`tinycc/one-boot-disk.py` writes the disk. On the default boot only
+builder-hex0's stage 1 comes preassembled. The kernel's built-in `hex0`
+assembles the 854-byte seed. The seed builds kaem, which runs the rest
+of the build.
 `tests/tinycc/one-boot-check.sh` boots the disk and compares all 32
 exports (section 9).
 
@@ -481,12 +482,13 @@ boot](../boot/README.md), `--forth` selects a different startup.
   source and padding. The library's `interpret` takes over while
   INPUT still points into this text. With ARGV zero, `start-files`
   leaves the memory reader in place.
-- The shell reads records from sector 257. It skips the hex0
-  command. Executing file 4 (`/seed-forth`) jumps to the resident
-  `enter` with the usual argument stack. The kernel supplies fresh
-  job memory. `resume` removes old code redirects, resets the
+- The shell reads records from sector 257. The disk omits the hex0
+  command and its input file. Executing file 4 (`/seed-forth`) jumps
+  to the resident `enter` with the usual argument stack. The kernel
+  supplies fresh job memory. `resume` removes old code redirects, resets the
   literal compiler, restores the saved dictionary head, and sets
-  HERE to `0x0805A000`. It opens argument 1 and increments `runs`.
+  HERE to `0x0805A000`. It opens argument 1, redirects `too-long` to
+  the library's `unknown` and increments `runs`.
   With ARGV set, `start-files` redirects `key` to `file-key` and
   includes argument 2 when present.
 - The library stays resident. `/boot/start.fth` holds just the kaem
@@ -497,10 +499,17 @@ boot](../boot/README.md), `--forth` selects a different startup.
 
 ### 7.1 The disk
 
-The disk starts with builder-hex0's stage 1, its stage-2 hex0 source
-and zeros up to sector 175. There the shell reads a stream of files
-and commands (B2:2621-2653). Each `src N PATH` line precedes N bytes
-of file data.
+The default disk starts with builder-hex0's stage 1, its stage-2 hex0
+source and zeros up to sector 175. On both disks the shell reads
+`src N PATH` records followed by startup commands (B2:2621-2653).
+Each record header ends with a newline followed by exactly N data
+bytes. The generated `one-boot.list` lists the three kinds of entry
+in disk order.
+
+| Boot | First sector of records | Directories (`d`) | Files (`f`) | Total `src` records | Commands (`x`) |
+|---|---:|---:|---:|---:|---:|
+| Direct Forth (`--forth`) | 257 | 34 | 73 | 107 | 2 |
+| Default | 175 | 35 | 74 | 109 | 3 |
 
 The writer emits `src 0 DIR` for each directory, parents before children.
 `open` with `O_CREAT` fails when the parent has no entry (P§5). The
@@ -508,11 +517,14 @@ boot A probe in P§5 tested a relative `open` with `O_CREAT`. The boot
 itself exercises read-only `open` on relative paths from `/`. The
 writer copies these files at their repository paths under `/`.
 
-- `seed/000-seed.hex0`, `forth/layers.fth` and the files it lists,
+- `seed/000-seed.hex0` (default only), `forth/layers.fth` and the files it lists,
   the two drivers and the two jobs of section 6.5.
-- The trees `vendor/stage0-posix/M2libc/` and `vendor/mescc-tools/Kaem/`,
-  nine files of `vendor/stage0-posix/mescc-tools-extra/` (the seven stock
-  tools, `ungz.c` and `untar.c`) and `vendor/mescc-tools/M2libc/bootstrappable.*`.
+- The 37 vendor files named by `repository_files` in the disk writer.
+  From `vendor/stage0-posix/` it takes 22 files of M2libc and nine of
+  `mescc-tools-extra/` (the seven stock tools, `ungz.c` and `untar.c`).
+  From `vendor/mescc-tools/` it takes three C files and two headers
+  in `Kaem/` and just `M2libc/bootstrappable.h`. The corresponding
+  `bootstrappable.c` comes from stage0-posix.
 - `tinycc/m2libc-native.c`, `tinycc/m2libc-kaem.c`, `tinycc/direct-input.c`,
   `tinycc/mes-libc.c`, `tinycc/mes-libc-native.c` and the four files of
   `tinycc/tools/` that patch `ungz.c` and `untar.c`.
@@ -520,15 +532,16 @@ writer copies these files at their repository paths under `/`.
 
 The writer adds the three archives of `tinycc/SOURCES` and their
 checksum file under `/external/`, then the two files it generates,
-`/boot/start.fth` and `/kaem.run`. Three commands and a zero byte end
-the stream.
+`/boot/start.fth` and `/kaem.run`. The default boot uses all three
+commands below. The direct boot uses the last two. A zero byte ends
+either input stream.
 
     hex0 /seed/000-seed.hex0 /seed-forth
     /seed-forth /boot/start.fth
     /x86/bin/kaem --verbose
 
-The first letter selects a built-in command (`s` for `src`, `h` for
-`hex0`, `f` for `flush`, B2:2626-2644), so program paths start with
+On the default boot the first letter selects a built-in command
+(`s` for `src`, `h` for `hex0`, `f` for `flush`, B2:2626-2644), so program paths start with
 `/`. After the `h`, `hex0` skips four characters, reads the source name
 up to a space and the output name up to a newline (B2:2245-2283), and
 creates the output (B2:2295). For a program the shell takes everything
@@ -539,7 +552,7 @@ An `execve` of a missing file stops the machine (P§4).
 
 ### 7.2 `/boot/start.fth` builds kaem
 
-The disk carries one copy of the library. The writer joins
+The default disk carries one copy of the library. The writer joins
 `forth/010-lib.fth`, a newline and `tinycc/jobs/build-kaem.fth` to make
 `/boot/start.fth`. On the shell's one-argument invocation, `argc` is 2
 and `2 arg` reads the terminating zero (P§4). The library's `include-job`
@@ -618,10 +631,15 @@ the order when it generates `/kaem.run`.
    `ungz` and `untar`, the ten paths in live-bootstrap's checksum list,
    the six copies under `/first` and `/usr/bin/hex0-export`.
 
-The host checks the assembled seed against its own `seed-forth` and
-the compiled files against the pins and published hashes (section 9).
-This checks that the paths used in the boot, including the first tcc's
-sources in `/`, leave the output bytes unchanged.
+The host reads back the export stream from sector 0 with
+`tinycc/hex0-records.py` in strict mode. It requires one nonempty
+record per path in `export.list`, in order, followed immediately by `end\n`.
+Bytes beyond that marker may remain from the input disk. Eight files
+must match live-bootstrap's published hashes and 23 must match
+`tests/pins/tinycc.sha256`. For `/seed-forth` the default boot and
+the host assembly must both match `tests/pins/seed.sha256`. The
+direct boot checks `resident.bin` in `boot/pins.sha256` and the
+job count in the snapshot (section 7).
 
 The shell starts the first seed run directly. Later seed runs take
 three process slots including the shell and kaem. builder-hex0 has
@@ -739,7 +757,7 @@ Step 11, `tests/tinycc/standin-check.sh`, compares the first tcc with a
 gcc `-m32` build of the same C. It is about the target, not the host,
 and runs only with `CHECK_STANDIN=1`.
 
-The pins do not move. They were first produced by the x86-64 host of
+The compiler output pins were first produced by the x86-64 host of
 tag `experiments-2026-11-21` compiling the same sources; this host
 reproduced them, and since that host left the branch they are fixed
 values with step 10 behind them.

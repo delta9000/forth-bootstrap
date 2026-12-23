@@ -52,12 +52,12 @@ used by the [default boot](../seed/README.md).
 
 ## How the dictionary grows
 
-Read the files in [disk order](build.py). The BIOS sector reads
-256 more sectors into RAM, switches to 32-bit protected mode and
-begins interpreting the text there. Forth uses 64-bit cells from
-its first word. The top cell lives in EDX:EAX. A call pushes a
-zero and a 32-bit return address, so a return address fits in a
-cell too. Every ordinary word returns with `ret 4`.
+Read the files in [disk order](build.py). The boot sector makes four
+BIOS reads of 64 sectors each, switches to 32-bit protected mode and
+interprets the text in RAM. Forth uses 64-bit cells from its first
+word. The top cell lives in EDX:EAX. A call pushes a zero and a
+32-bit return address, so a return address fits in a cell too.
+Every ordinary word returns with `ret 4`.
 
 | Read this | What changes |
 |---|---|
@@ -77,18 +77,24 @@ the saved dictionary head in the last cell.
 
 ### What a new job inherits
 
-A job gets fresh stacks and working memory. This matters because
-[the compiler](../forth/020-cc-arena.fth) speeds up library words by
-writing jumps to faster versions in that memory. Calling such a word
-after the kernel cleared its target would jump into zeros.
+A job gets fresh stacks and working memory. [The compiler](../forth/020-cc-arena.fth)
+uses `native!` to make library words jump to faster versions in that
+memory. The kernel clears it between jobs, leaving those jumps aimed
+at zeros.
 
-So `resume` first undoes the jumps in reverse order and restores
-the literal compiler. It resets the dictionary head to the last
-resident definition. The assembler's private words disappear from
-lookup. New definitions begin at `0x0805A000` and link back to the
-resident words. The job gets its input through the same `key`, now
-redirected to a file. Each compiler job loads the C compiler again.
-The library was loaded once.
+So `resume` calls `unpatch` first. For each five-byte jump, `native!`
+logs the address and the original eight bytes. Restoring these in
+reverse order works even if a job redirected the same word twice.
+Keep the log intact, limit each job to 255 redirects and leave
+`unpatch` and everything it calls unpatched. Even `1-` can point
+into cleared memory, so `unpatch` uses the sector's `+` instead.
+
+Next, `resume` restores the literal compiler and the last resident
+header. The assembler's private words disappear from lookup. New
+definitions start at `0x0805A000` and link back to the resident words.
+The job reads files through the same `key`, now redirected to
+`file-key`. Each compiler job reloads the C compiler. The library
+stays in memory.
 
 The exported bytes of `/seed-forth` show the dictionary at the end
 of the last job. They can still contain jumps into that job. They
@@ -101,13 +107,16 @@ python3 boot/test.py
 ```
 
 - GNU `as` and, when installed, `llvm-mc` assemble the sector independently.
-  [The instruction check](asm_check.py) also assembles the comments
-  beside the 296 explicit machine-code bytes in the three files that
-  extend the sector. The source spells those bytes as numbers. Count
-  them when assessing how much low-level code you have to read.
+  [The instruction check](asm_check.py) also assembles 152 instructions
+  from comments in `primitives.fth`, `reader.fth` and `resume.fth`.
+  It compares each line with the numbers in the source, 297 explicit
+  machine-code bytes in all.
 - QEMU runs [a short example](twice.fth) using the sector alone.
-  The test reads 42 from VGA memory. It also checks name lookup,
-  64-bit arithmetic and a name that crosses a disk sector.
+  The test reads 42 from VGA memory. A separate run checks all 28
+  bytes of the first `twice` definition, both dictionary pointers
+  and the answer on the stack. Other cases cover 64-bit arithmetic,
+  name lookup, a 255-byte name spanning sectors and a 256-byte name
+  that must halt the sector before it writes a header.
 - [A separate model](model.py) checks the assembler's two passes and
   short jumps. Before the processor changes the descriptor table,
   the test compares all 3,597 kernel bytes and all 66 gate bytes
@@ -115,12 +124,15 @@ python3 boot/test.py
 - Hardware breakpoints catch `cell[]` during assembly and in both
   demo jobs. Each time the test follows its last call back to `+`
   in the boot sector and checks the return address on the stack.
-  The test also injects one failed disk read and one
-  failed write and checks every byte of the disk after the retries.
+- Four jobs on one disk redirect `cell[]` twice, change the literal
+  compiler, verify both restorations and show that the next job runs
+  after a name overflows. A separate test forces one failed kernel
+  read and one failed write, then checks every disk byte after retry.
 
-The build writes `sector.bin`, `prefix.bin`, `twice.img` and `demo.img`
-in `build-out/boot/`. Only the first two sectors of `twice.img` carry
-code or text. Keep the padding for the BIOS reads. To supply your own
+Run `python3 boot/build.py` to keep `sector.bin`, `prefix.bin`,
+`twice.img` and `demo.img` in `build-out/boot/`. Only the first two
+sectors of `twice.img` carry code or text. Keep the padding for the
+BIOS reads. To supply your own
 copy of the pinned sector, use `python3 boot/build.py --sector FILE --run`.
 
 ## Reach TinyCC
@@ -133,24 +145,39 @@ git submodule update --init vendor/stage0-posix vendor/mescc-tools
 git -C vendor/stage0-posix submodule update --init M2libc mescc-tools-extra
 git -C vendor/mescc-tools submodule update --init M2libc
 python3 tools/fetch-archives.py $(awk '{print $2}' tinycc/SOURCES)
-QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth
+./check-all.sh --forth
 ```
 
+This checks prerequisites, tests the record reader and disk writer,
+runs `python3 boot/test.py` and boots through TinyCC. It uses QEMU's
+TCG by default. For just the TinyCC boot and its output checks, run
+`QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth`.
+
 The host reads live-bootstrap's archive to prepare a script and
-obtain the published checksums. The kernel's shell runs two commands.
+obtain the published checksums. Starting at sector 257, the
+[disk writer](../tinycc/one-boot-disk.py) lists 34 directories and
+73 files, including 37 from `vendor/`. Two shell commands follow.
 
 ```text
 /seed-forth /boot/start.fth
 /x86/bin/kaem --verbose
 ```
 
-The first job builds kaem. Kaem calls Forth fourteen more times to
-build eleven installed tools, two early unpacking tools and the first
-TinyCC. TinyCC then builds its successors. The guest compiles
+The first call reads `/boot/start.fth`, which contains just the
+[kaem job](../tinycc/jobs/build-kaem.fth). The default boot prepends
+the library to that file. Here it already lives in the dictionary.
+Kaem calls `/seed-forth` fourteen more times with the same first
+argument. A second argument names the job to run first, so these
+calls build eleven installed tools, two early unpacking tools and
+the first TinyCC without rebuilding kaem.
+
+TinyCC then builds its successors. The guest compiles
 [hex0-export](../tinycc/hex0-export.c), a file copier, and uses it
 to export the results over the front of its disposable disk.
 
-[The check](../tests/tinycc/one-boot-check.sh) compares 32 files.
+[The check](../tests/tinycc/one-boot-check.sh) verifies the startup
+commands and four archive checks in the console log. It requires all
+32 nonempty exports in order, followed by `end` and a newline.
 Eight, including `tcc-boot1` and the final `tcc`, must match
 live-bootstrap. Another 23 must match the same local pins used by
 the default boot. The remaining file is `/seed-forth`. The direct
@@ -158,26 +185,48 @@ boot checks its [snapshot digest](pins.sha256) and [follows its
 links](snapshot.py) to verify that `runs` holds 15. The files and
 logs are in `build-out/boot/tinycc/`.
 
-To watch the calls yourself, run `python3 boot/trace.py` with those
-same sources. It finds `cell[]` by name on a short boot, then boots a
-fresh TinyCC disk under QEMU. It checks the caller, counter, address
-and bytes at the first call during assembly and in each job. It stops
-inside the TinyCC job. Use the full check above for the final outputs.
+Want to use the compiler you just built? Install QEMU user emulation
+and run `python3 tests/tinycc/answer.py` on your own successful build.
+It checks the final compiler, startup files and libraries against the
+published digests. Then it runs that compiler under `qemu-i386` to
+build and run a C version of `21 twice`. Expect exit status 42.
+
+To watch the calls, run `python3 boot/trace.py` with those same
+sources. It finds `cell[]` by name on a short boot, then boots a fresh
+TinyCC disk under QEMU. It checks each job's `argc` and `argv` and
+follows the first `cell[]` call during assembly and in each of the
+15 jobs. At each stop it checks the caller, `runs`, the live code
+in `cell[]` and the sector's `+`, the operands and both stacks.
+It follows the return to verify `base + 8 * index`. Bucket zero gives
+back the base, so the trace also checks bucket one during the kaem
+build.
+
+The last stop is the call to `write` from
+[`tcc-write-output`](../tinycc/tcc-compile.fth). The debugger reads
+the buffer address and byte count from the Forth stack. It hashes
+the first TinyCC right there in RAM, before the kernel writes it.
+The digest must match the local `tinycc/tcc-first` pin. Use the full
+check above to follow the later builds and verify the exported files.
 
 ## Machine assumptions
 
 This path targets QEMU with a PC BIOS, extended disk reads and fast
-A20. The sector assumes the BIOS preserves DS:SI, CX and DL on a
-successful read. The boot text occupies 109,215 bytes of a 128 KiB
-window at `0x40000`. The dictionary grows from `0x30000` toward it.
-The data stack grows down from `0x08059000`.
+A20. The sector saves the 16-bit general registers around each read.
+The BIOS must preserve DS. The boot text occupies 109,873 bytes of
+a 128 KiB window at `0x40000`. The dictionary grows from `0x30000`
+toward it. The data stack grows down from `0x08059000`.
 
-Use trusted, well-formed input. Names are case sensitive. Tokens
-must occupy 1 to 255 bytes. The sector reads unsigned decimal modulo
+Use trusted, well-formed input. Balance both stacks and keep growing
+definitions clear of unread text. The sector checks neither bound.
+Names are case sensitive. The sector reads unsigned decimal modulo
 2⁶⁴ and treats bytes up to space as delimiters. A leading backslash
 skips through a required newline. End the source with whitespace and
-zero padding. The sector checks neither stack bounds nor the space
-between code and input. Malformed input can halt or corrupt the guest.
+zero padding.
+
+Tokens must occupy 1 to 255 bytes. Before the kernel starts, byte
+256 halts the boot. For file input, `resume` redirects `too-long` to
+`unknown`, which prints the first 256 bytes followed by `?` and exits
+the job with status 2.
 
 The kernel adapts Richard Masters' [builder-hex0 stage 2](https://github.com/ironmeld/builder-hex0/blob/a2781242d19e6be891b453d8fa827137ab5db31a/builder-hex0-x86-stage2.hex0)
 under its [MIT license](LICENSE-kernel). It retains the shell and
