@@ -128,8 +128,8 @@ variable code-start
 : repeat,  swap jmp-back, here swap rel32! ; immediate
 : until,   jz-back, ;                       immediate
 : again,   jmp-back, ;                      immediate
-\ Primitives copied in place of the CALL: the seed's bodies without their
-\ ret, with the return-stack words' own return address left out.
+\ Inline primitives have the same stack effects as the seed words.
+\ Without a call, >r and r> have no return address of their own.
 \ A word can see its own name while it is being defined, so the new @ must
 \ not read state with @: compiling? was compiled with the seed's.
 : compiling?  state @ ;
@@ -337,8 +337,14 @@ dup fh-buckets !  32768 + fh-pool !
     1- swap 1+ swap
   repeat, 2drop
   r> 4095 and ;
+\ Each header starts with a tag followed by a length byte, the name and code.
+\ Bits 1..7 give the distance back to the previous header.  A zero distance
+\ selects the four-byte pointer before the tag, zero for the oldest word.
+: fh-prev  ( header -- previous | 0 )
+  dup c@ 2 / dup if, - exit, then,
+  drop 4 - ptr@ ;
 : fh-insert  ( header -- )
-  dup 6 + over 5 + c@ fh-hash 8 * fh-buckets @ +
+  dup 2 + over 1+ c@ fh-hash 8 * fh-buckets @ +
   fh-pool @ fh-pos @ +
   over @ over !
   rot over 8 + !
@@ -346,17 +352,17 @@ dup fh-buckets !  32768 + fh-pool !
   16 fh-pos +! ;
 : fh-index  ( header -- )  \ every header newer than fh-latest, oldest first
   dup fh-latest @ = over 0= or if, drop exit, then,
-  dup ptr@ fh-index fh-insert ;
+  dup fh-prev fh-index fh-insert ;
 : fh-find  ( c-addr u -- xt | 0 )
   fh-u ! fh-a !
   latest @ fh-latest @ <> if, latest @ fh-index  latest @ fh-latest ! then,
   fh-a @ fh-u @ fh-hash 8 * fh-buckets @ + @
   begin, dup while,
     dup 8 + @
-    dup 5 + c@ fh-u @ = if,
-      dup 6 + fh-a @ fh-u @ bytes-eq if,
+    dup 1+ c@ fh-u @ = if,
+      dup 2 + fh-a @ fh-u @ bytes-eq if,
         nip dup latest 16 + !                          \ LAST_FOUND
-        6 + fh-u @ + exit,
+        2 + fh-u @ + exit,
       then,
     then,
     drop @

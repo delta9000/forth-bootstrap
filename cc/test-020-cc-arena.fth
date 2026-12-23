@@ -1,4 +1,4 @@
-\ test-020-cc-arena.fth — smoke test for cc-alloc + bytes-eq.
+\ test-020-cc-arena.fth — smoke test for cc-alloc, bytes-eq and lookup.
 \ Run by ./test.sh after the library and 020: 0 = pass, 255 = fail.
 \
 \ Pattern matches test-010-lib.fth: the first test seeds an accumulator, every
@@ -56,6 +56,22 @@ and                                                ( acc' )
 [lit] 4 cc-alloc dup                              ( acc a a )
 [lit] 0 bytes-eq                                  ( acc f )
 and                                                ( acc' )
+
+\ ----- lookup after the library redirects find to its hash table -----
+\ Read LAST_FOUND inside the word, before the interpreter looks up
+\ another token.  The immediate bit on ; must leave its distance intact.
+: header-of  ' drop latest 16 + @ ;
+header-of ; fh-prev header-of state = and
+\ The name dup now selects the newer definition.  The original xt
+\ still follows its tag, length and three letters.
+seed-dup [lit] 5 - fh-prev 0= and
+
+\ The newer definition wins.  Its full link still reaches the older one.
+: sample ;
+latest @
+: sample ; immediate
+header-of sample dup latest @ = >r
+fh-prev = r> and and
 
 \ ----- exit with derived code -----
 0= die

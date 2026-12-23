@@ -136,7 +136,7 @@
 : 2^63  9223372036854775808 ;
 
 \ 0< ( n -- f )  -1 if n is signed-negative (bit 63 set), else 0.
-\ Strategy: the seed's `/` is unsigned (DIV instruction).  A value with
+\ The seed's `/` divides unsigned values.  A value with
 \ bit 63 set, divided by 2^63, yields exactly 1; any non-negative value
 \ yields 0.  Then `0= 0=` canonicalises (1 -> -1, 0 -> 0).
 : 0<  2^63 / 0= 0= ;
@@ -174,15 +174,11 @@
   256 / dup c,           \ byte 2
   256 / c, ;             \ byte 3
 
-\ ===== immediate flag toggle =====
-\ immediate ( -- )  Set the IMMEDIATE bit in the flags byte of the most-recent
-\ dict entry.  An immediate word executes at compile time even when STATE=1
-\ (inside : ... ;).  Mirrors the manual `01` flags byte on `;` in 000-seed.hex0.
-\
-\ Layout reminder: a dict entry is  link(4) flags(1) name-len(1) name(N) body.
-\ The library defines latest as state 8 +. The cell there points to
-\ the newest header. Its flags byte follows the four-byte link.
-: immediate  latest @ 4 + 1 swap c! ;
+\ ===== Immediate words =====
+\ immediate ( -- )  Make the newest word execute even when compiling.
+\ LATEST points to the tag byte.  Set bit 0, preserving the distance to
+\ the previous header in the upper seven bits.
+: immediate  latest @ dup c@ 1 or swap c! ;
 
 \ ===== the push body: constant (and create / variable, further below) =====
 \ constant is defined early so branch-xt/0branch-xt can use it: the
@@ -365,8 +361,8 @@ immediate
 \ These let Forth code build variables and arbitrary data structures
 \ without escaping back into 000-seed.hex0.  Like constant, create calls
 \ the seed's `:` primitive to tokenize the next input word and build a
-\ dictionary header (link, flags=0, name-len, name bytes), lays down the
-\ 21-byte push body, and resets STATE=0 (since `:` left it at 1).
+\ dictionary header (four-byte link, zero tag, name length, name).
+\ It lays down the 21-byte push body and resets STATE to 0.
 
 \ create ( "name" -- )  Define name as a word that pushes the address of
 \ the data area immediately following its body.  Caller fills the data
@@ -502,9 +498,8 @@ variable np-base
 immediate
 
 \ found-immediate? ( -- f )  the IMMEDIATE bit of the entry find just hit.
-\ find leaves that entry in the sysvar cell after HERE's (LAST_FOUND); its
-\ flags byte is at entry + 4.
-: found-immediate?  latest 16 + @ 4 + c@ 1 and ;
+\ find leaves the tag address in LAST_FOUND, the cell after HERE.
+: found-immediate?  latest 16 + @ c@ 1 and ;
 
 \ interpret ( -- )  The loop.  execute stays in this word's own body: a word
 \ run from a helper that returned would find the helper's return address

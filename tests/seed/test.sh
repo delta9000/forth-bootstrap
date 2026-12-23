@@ -136,17 +136,20 @@ MINUS=': - dup nand 1 + + ;
 '
 TICK=': tick token find ;
 '
-# What forth/010-lib.fth builds its control flow from, in the library's own
-# text (forth/010-lib.fth:40,45,269,277-283), and immediate words to lay the
-# cell after a branch: "mark" lays an empty cell and leaves its address,
+HEADERS="${MINUS}"': latest state 8 + @ ;
+: ptr@ @ 4294967295 nand dup nand ;
+'
+# The control flow words of forth/010-lib.fth and immediate words to lay
+# the cell after a branch. "mark" lays an empty cell and leaves its address,
 # "resolve" stores HERE into the cell on top, "begin" leaves HERE, "back"
 # lays the address on top, and "again" lays the one under it.
 FLOW=': - dup nand 1 + + ;
 : and nand dup nand ;
+: or dup nand swap dup nand nand ;
 : here state 16 + @ ;
 : , here ! here 8 + state 16 + ! ;
 : c, here c! here 1 + state 16 + ! ;
-: immediate 1 state 8 + @ 4 + c! ;
+: immediate state 8 + @ dup c@ 1 or swap c! ;
 : execute >r ;
 : r@ r> r> dup >r swap >r ;
 : branch r> @ >r ;
@@ -312,8 +315,10 @@ check "find: the newest definition wins" 0 'AB' prelude $': w 65 emit ; w : w 66
 check "find: a word is findable inside its own definition" 0 'A' prelude $': again again ; 65 emit\n'
 check "find: any address, exact length, exact case" 0 "$F8$Z8$Z8$Z8" prelude \
     "${DOT8}${MINUS}${TICK}"$'100 state 500 + c! 117 state 501 + c! 112 state 502 + c! 68 state 503 + c!\nstate 500 + 3 find tick dup - 0= .8 state 500 + 2 find .8 state 500 + 4 find .8 state 503 + 1 find .8\n'
-check "find: LAST_FOUND is the header, xt = header + 6 + nlen" 0 "$F8" prelude \
-    "${DOT8}${MINUS}${TICK}"$': t tick state 24 + @ 10 + - 0= .8 ; t swap\n'
+check "find: LAST_FOUND is the tag address, xt = header + 2 + nlen" 0 "$F8" prelude \
+    "${DOT8}${MINUS}${TICK}"$': t tick state 24 + @ 6 + - 0= .8 ; t swap\n'
+check "find: dup ends the chain with a zero tag and a null pointer" 0 'AA' prelude \
+    "${HEADERS}${TICK}"$': t tick drop state 24 + @ dup c@ 65 + emit 4 - ptr@ 0= 66 + emit ; t dup\n'
 check "key: the byte right after the calling token, and 0 at the end" 0 'ZA' prelude \
     $': k key emit ; : z key 65 + emit ; k\nZz'
 check "key: the byte after a one-byte separator, whatever it is" 0 '\x0a ' prelude $': k key emit ; k \nk\t \n'
@@ -321,14 +326,24 @@ check "key: the byte after a one-byte separator, whatever it is" 0 '\x0a ' prelu
 # token, so : finds no token; its header has nlen 0, find matches it for
 # u = 0, and HERE is just after it.
 check ": at the end of the file makes a header with an empty name" 0 'AAA' prelude \
-    "${MINUS}"$': latest state 8 + @ ;\n: go : latest 5 + c@ 65 + emit state 0 find latest 6 + - 0= 66 + emit state 16 + @ latest 6 + - 0= 66 + emit ;\ngo'
+    "${HEADERS}"$': go : latest 1 + c@ 65 + emit state 0 find latest 2 + - 0= 66 + emit state 16 + @ latest 2 + - 0= 66 + emit ;\ngo'
 check ": is not immediate, sets STATE to 1 and links to the header before" 0 'BAA' prelude \
-    "${MINUS}"$': latest state 8 + @ ;\n: ptr@ @ 4294967295 nand dup nand ;\n: mk : state @ 65 + emit 0 state ! ;\nlatest state 600 + ! mk new latest ptr@ state 600 + @ - 0= 66 + emit latest 4 + c@ 65 + emit\n'
-check "; is immediate and sets STATE to 0" 0 'BA' prelude "${TICK}"$': f tick drop state 24 + @ 4 + c@ 65 + emit ; f ; : t ; state @ 65 + emit\n'
+    "${HEADERS}"$': mk : state @ 65 + emit 0 state ! ;\nlatest state 600 + ! mk new latest 4 - ptr@ state 600 + @ - 0= 66 + emit latest c@ 65 + emit\n'
+check "; is immediate and sets STATE to 0" 0 'BA' prelude \
+    "${TICK}"$': and nand dup nand ; : f tick drop state 24 + @ c@ 1 and 65 + emit ; f ; : t ; state @ 65 + emit\n'
+# The gap from one tag to the next is 2 + nlen + 3 (return) + 4 (link).
+# At 127, replace the link with a distance and invalidate the old pointer.
+# Marking w immediate twice must keep the distance and execute w just once.
+check "find: the largest short link survives setting the immediate bit" 0 '\xffAB' prelude \
+    "${FLOW}: latest state 8 + @ ; : ${n255:0:118} ; : w 65 emit ;
+254 latest c! 0 latest 1 - c! immediate immediate latest c@ emit
+: go w ; 66 emit go"
+check "find: a 128-byte gap uses a full link before the tag" 0 'AA' prelude \
+    "${HEADERS}: ${n255:0:119} ; : w ; latest dup c@ 65 + emit dup 4 - ptr@ - 128 - 0= 66 + emit"
 # The bytes laid down: ; lays C2 04 00, a compiled word lays 6A 00 E8 and a
 # rel32 counted from the end of those seven bytes.  w's body is a call to
-# nop, 17 bytes back from the call's end (3 for nop's return, 7 for w's
-# header and 7 for the call). rec's call is to itself.
+# nop, 17 bytes back from the call's end (3 for nop's return, 4 for w's link,
+# 3 for its header and 7 for the call). rec's call is to itself.
 check "; lays C2 04 00 and a compiled word lays 6A 00 E8 rel32" 0 '\x6a\x00\xe8\xef\xff\xff\xff\xc2\x04\x00\x6a\x00\xe8\xf9\xff\xff\xff\xc2\x04\x00' prelude \
     "${TICK}"$': nop ; : w nop ; : rec rec ;\n: b dup c@ emit 1 + ; : dump b b b b b b b b b b drop ;\ntick w dump tick rec dump\n'
 check "a compiled literal takes at most 18 bytes and : lays no prologue" 0 'AA' prelude \

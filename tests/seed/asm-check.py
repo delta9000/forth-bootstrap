@@ -41,8 +41,9 @@ Verified, for instructions (everything after the program header):
     NAME.x).  The stated offset must equal the offset of the next byte
     line.  A routine name must be an identifier that is neither a register
     nor a sysvar name.
-  - Control transfer (rule 7): call, jmp, the conditional jumps and ret
-    only; a call or jump takes a label or a 32-bit register.
+  - Control transfer (rule 7) allows call, jmp, the conditional jumps,
+    loop and ret.  Only call and jmp may take a 32-bit register in place
+    of a label.  Both loop and jecxz require rel8.
   - Branch notes "(relN = A - B)" (rule 8): A must be the offset of the
     label the instruction names, B the offset just past the line, N the
     width of the displacement as written (the line's last N/8 bytes), and
@@ -75,19 +76,18 @@ Verified, for data:
     "(32 MiB ...)", "(no section headers)" are checked against the entry
     point, the file size, 32 MiB and e_shnum.  The values must be those of
     SPEC section 2.
-  - Dictionary headers ("--- NAME @ 0xNNN --- header", rule 11): stated
-    offset equals the offset; link (4 bytes) equals the comment, and the
-    comment's "(NAME)" is the previous header in the file, "(end of
-    chain)" goes with 0; flags (1 byte) equals the comment, "1 (IMMEDIATE)"
-    exactly when the heading says IMMEDIATE; nlen (1 byte) equals the
-    comment and the name's length; name equals the quoted string and the
-    heading's NAME.  The code heading that follows sits at header + 6 +
-    nlen.  The names are exactly SPEC 6.2's 21.
+  - The offset in "--- NAME @ 0xNNN --- header" points to the tag
+    (rule 11).  The first header, dup, has a zero tag immediately after
+    a four-byte zero link.  Later tags encode twice the distance to the
+    previous header plus the IMMEDIATE bit.  Only ; is IMMEDIATE.  Each field
+    must match its comment, including the distance and previous name.
+    The name matches the heading and has nlen bytes.  The code heading
+    follows at header + 2 + nlen.  The names are exactly SPEC 6.2's 21.
   - The five bytes that native! replaces in key and find (section 7.7)
     fit in the file and contain just the entry label and no header.
-  - LATEST (rule 10): the load "mov esi, STATE" followed by
-    "mov dword [esi+8], 0x0804NNNN (NAME header)" starts the chain walk:
-    it must name the last header in the file, reach every header once and
+  - LATEST (rule 10) is set by "mov esi, STATE" followed by
+    "mov dword [esi+8], 0x0804NNNN (NAME header)".  Walking the bytes
+    from that address must visit all headers in reverse file order and
     end at link 0.
   - Every ";;" line that looks like a heading or label (it has " @ 0x",
     starts with ";; ---", or is ";; .x:") must match one of the patterns
@@ -147,10 +147,11 @@ WORDS = "dup drop swap >r r> @ ! c@ c! + * / nand 0= key token find syscall6 sta
 REG32 = {"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp"}
 REGISTERS = REG32 | {"ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "al", "bl", "cl", "dl",
                      "ah", "bh", "ch", "dh", "cs", "ds", "es", "fs", "gs", "ss"}
+SHORT_BRANCHES = {"loop", "jecxz"}
 JCC = {"j" + c for c in ("o no b c nae nb nc ae e z ne nz be na nbe a s ns p pe np po "
                          "l nge nl ge le ng nle g").split()}
 # Other instructions that transfer control: rule 7 allows none of them.
-OTHER_TRANSFER = {"loop", "loope", "loopne", "loopz", "loopnz", "jcxz", "jecxz", "retf", "retn",
+OTHER_TRANSFER = {"loope", "loopne", "loopz", "loopnz", "jcxz", "retf", "retn",
                   "iret", "iretd", "lcall", "ljmp", "syscall", "sysenter", "into", "enter", "leave"}
 
 HEX_LINE = re.compile(r"^((?:[0-9A-Fa-f]{2}\s*)+)(?:;(.*))?$")
@@ -359,6 +360,8 @@ def build(rows, size, ck):
             if kind == "header":
                 if name in headers:
                     ck.fail(plineno, f"header {name} defined twice")
+                ck.expect(immediate == (name == ";"), plineno, "dict-field",
+                          "only the ; header must be marked IMMEDIATE")
                 headers[name] = (off, immediate, plineno)
                 order.append(name)
             else:
@@ -391,9 +394,9 @@ def instruction(lineno, off, data, comment, routine, labels, sysvars, headers, s
     mnemonic, _, operands = insn.partition(" ")
     ops = [o.strip() for o in operands.split(",")] if operands else []
     if mnemonic in OTHER_TRANSFER:
-        ck.fail(lineno, f"{mnemonic}: only call, jmp, jcc and ret may transfer control")
+        ck.fail(lineno, f"{mnemonic}: only call, jmp, jcc, jecxz, loop and ret may transfer control")
         return None
-    if mnemonic in ("call", "jmp") or mnemonic in JCC:
+    if mnemonic in ("call", "jmp") or mnemonic in JCC or mnemonic in SHORT_BRANCHES:
         if len(ops) != 1:
             ck.fail(lineno, f"{mnemonic} takes one operand: {insn}")
             return None
@@ -410,6 +413,8 @@ def instruction(lineno, off, data, comment, routine, labels, sysvars, headers, s
                 ck.fail(lineno, f"branch to {name} without a (relN = A - B) note")
             else:
                 width, a, b = int(rel.group(1)), int(rel.group(2), 16), int(rel.group(3), 16)
+                if mnemonic in SHORT_BRANCHES:
+                    ck.expect(width == 8, lineno, "rel-note", f"{mnemonic} requires rel8")
                 disp = int.from_bytes(data[-width // 8:], "little", signed=True)
                 ck.expect(a == labels[target], lineno, "rel-note",
                           f"note's target {a:#x}, {name} is at {labels[target]:#x}")
@@ -444,11 +449,11 @@ MAPPED = set()
 def dictionary_field(lineno, data, comment, state, headers, order, ck):
     """.byte for one dictionary header field; checks its comment."""
     name, idx = state["header"], state["field"]
-    if idx > 3:
-        ck.fail(lineno, f"{name}: a fifth byte line before the code heading")
+    if idx > 2:
+        ck.fail(lineno, f"{name}: a fourth byte line before the code heading")
         return None
-    m = re.fullmatch(r"(link|flags|nlen|name)\s+= (.*)", comment)
-    want = ("link", "flags", "nlen", "name")[idx]
+    m = re.fullmatch(r"(tag|nlen|name)\s+= (.*)", comment)
+    want = ("tag", "nlen", "name")[idx]
     if not m or m.group(1) != want:
         ck.fail(lineno, f"{name}: expected the {want} field, comment is: {comment}")
         return None
@@ -468,24 +473,21 @@ def dictionary_field(lineno, data, comment, state, headers, order, ck):
             ck.fail(lineno, f"{name}: cannot read {want}: {rhs}")
             return None
         value, note = number(v.group(1)), v.group(2)
-        width = 4 if want == "link" else 1
-        if value.bit_length() > 8 * width:
-            ck.fail(lineno, f"{name}: {want} {value:#x} exceeds {8 * width} bits")
+        if value > 255:
+            ck.fail(lineno, f"{name}: {want} {value:#x} exceeds 8 bits")
             return None
-        stated = value.to_bytes(width, "little")
-        if want == "link":
-            prev = order[order.index(name) - 1] if order.index(name) else None
-            if prev is None:
-                ck.expect(value == 0 and note == "end of chain", lineno, "dict-field",
-                          f"first header's link is {rhs}, expected 0 (end of chain)")
-            else:
-                ck.expect(note == prev and value == BASE + headers[prev][0], lineno, "dict-field",
-                          f"link {rhs}: previous header is {prev} at {BASE + headers[prev][0]:#x}")
-            state["link"] = value
-        elif want == "flags":
-            immediate = headers[name][1]
-            ck.expect((value, note) == ((1, "IMMEDIATE") if immediate else (0, None)), lineno,
-                      "dict-field", f"flags {rhs}, heading {'says' if immediate else 'does not say'} IMMEDIATE")
+        stated = bytes([value])
+        if want == "tag":
+            i = order.index(name)
+            expected, description = 0, "full link"
+            if i:
+                prev = order[i - 1]
+                off, immediate, _ = headers[name]
+                distance = off - headers[prev][0]
+                expected = 2 * distance + immediate
+                description = f"{distance} back to {prev}" + (", IMMEDIATE" if immediate else "")
+            ck.expect((value, note) == (expected, description), lineno, "dict-field",
+                      f"{name}: tag {rhs}, expected {expected} ({description})")
         else:
             state["nlen"] = value
     ck.expect(data == stated, lineno, "dict-field",
@@ -539,6 +541,7 @@ def main():
     asm = []                    # (lineno, text): one per byte line, in order
     n_elf = check_elf(rows, ck, labels, size, asm)
     byte_rows = [r for r in rows if r[1] is not None]
+    image = b"".join(r[2] for r in byte_rows)
     kinds = {}                  # lineno -> "elf" | "dict" | "insn"
     for r in byte_rows[:n_elf]:
         kinds[r[0]] = "elf"
@@ -547,6 +550,7 @@ def main():
     for lineno, text in asm:
         out += [f"line{lineno}:", "    " + text]
     routine, state, latest_init = None, None, None
+    saw_link = False
     in_word = False             # inside the code of a dictionary word
     previous = None             # the instruction text of the byte line before
     elf_lines = {r[0] for r in byte_rows[:n_elf]}
@@ -565,11 +569,11 @@ def main():
                     if kind == "routine":
                         routine = name
                         in_word = name in word_code
-                        if state and state["field"] != 4:
-                            ck.fail(lineno, f"header {state['header']} has {state['field']} of 4 fields")
+                        if state and state["field"] != 3:
+                            ck.fail(lineno, f"header {state['header']} has {state['field']} of 3 fields")
                         elif state:
                             hoff = headers[state["header"]][0]
-                            end = hoff + 6 + state["nlen"]
+                            end = hoff + 2 + state["nlen"]
                             ck.expect(labels[name] == end, lineno, "dict-field",
                                       f"{name} at {labels[name]:#x}, header {state['header']} "
                                       f"ends at {end:#x}")
@@ -580,6 +584,13 @@ def main():
             continue
         if state is not None:
             line = dictionary_field(lineno, data, text, state, headers, order, ck)
+            kinds[lineno] = "dict"
+            previous = None
+        elif re.fullmatch(r"link\s+= 0 \(end of chain\)", text):
+            ck.expect(data == bytes(4) and "dup" in headers and off + 4 == headers["dup"][0],
+                      lineno, "dict-field", "the four-byte zero link must immediately precede dup")
+            saw_link = True
+            line = raw(bytes(4))
             kinds[lineno] = "dict"
             previous = None
         else:
@@ -602,7 +613,7 @@ def main():
                     ck.expect(routine == "_start" and previous == "mov esi, STATE",
                               lineno, "chain", "initialize LATEST just after mov esi, STATE in _start")
                     ck.expect(latest_init is None, lineno, "chain", "second LATEST initializer")
-                    latest_init = (lineno, number(init.group(1)), init.group(2))
+                    latest_init = (lineno, int.from_bytes(data[-4:], "little"), init.group(2))
             previous = line
         if line is None:               # rejected and reported; keep later offsets
             line = raw(data)
@@ -618,13 +629,15 @@ def main():
     ck.expect(sorted(order) == sorted(WORDS), 0, "names",
               f"the headers are not exactly SPEC 6.2's 21 names: missing "
               f"{sorted(set(WORDS) - set(order))}, extra {sorted(set(order) - set(WORDS))}")
+    ck.expect(order and order[0] == "dup", 0, "chain", "the first header must be dup")
+    ck.expect(saw_link, 0, "chain", "missing 'link = 0 (end of chain)' before dup")
     # A short jump to shared code may save bytes, but no other entry
     # can share the five bytes that native! overwrites with E9 rel32.
     for name in ("key", "find"):
         if name not in headers:  # missing words were reported above
             continue
         offset, _, lineno = headers[name]
-        xt = offset + 6 + len(name)
+        xt = offset + 2 + len(name)
         entries = [pos for pos in labels.values() if xt <= pos < xt + 5]
         overlaps = any(xt <= pos < xt + 5 for pos, _, _ in headers.values())
         ck.expect(xt + 5 <= size and entries == [xt] and not overlaps, lineno,
@@ -635,15 +648,15 @@ def main():
     else:
         by_addr = {BASE + off: n for n, (off, _, _) in headers.items()}
         seen, addr = [], latest_init[1]
-        link_of = {}
-        for r in byte_rows:
-            if kinds.get(r[0]) == "dict" and r[3].startswith("link"):
-                link_of[r[1]] = int.from_bytes(r[2], "little")
+        # Walk the image as find does, independently of the field comments.
         while addr and addr in by_addr and by_addr[addr] not in seen:
-            if addr - BASE not in link_of:  # missing or rejected link field
-                break
             seen.append(by_addr[addr])
-            addr = link_of[addr - BASE]
+            off = addr - BASE
+            distance = image[off] >> 1
+            if distance:
+                addr -= distance
+            else:
+                addr = int.from_bytes(image[off - 4:off], "little")
         ck.expect(addr == 0 and sorted(seen) == sorted(headers), latest_init[0], "chain",
                   f"the chain from LATEST reaches {len(seen)} of {len(headers)} headers"
                   f" and stops at {addr:#x}")
@@ -689,7 +702,6 @@ def main():
         ck.fail(0, f"undefined symbols in the comments: {', '.join(undefined)}")
     if relocs:
         ck.fail(0, f"{relocs} relocations: an operand did not resolve to a constant")
-    image = b"".join(r[2] for r in byte_rows)
     shifted = False
     totals = {"elf": 0, "dict": 0, "insn": 0}
     lines_by_kind = {"elf": 0, "dict": 0, "insn": 0}

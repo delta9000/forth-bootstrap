@@ -1,9 +1,9 @@
 # SEED-SPEC: the Forth seed for builder-hex0, `seed/000-seed.hex0`
 
-The assembled seed occupies 950 bytes. The original specification
+The assembled seed occupies 854 bytes. The original specification
 preceded the implementation. This edition describes the interfaces
-the seed and its callers share, including the four-byte dictionary
-links of section 6.
+the seed and its callers share, including the two ways to follow a
+dictionary link (section 6).
 `./check-all.sh` runs the checks of section 13 as steps
 01 to 03, 09, 14 and 15.
 
@@ -124,8 +124,8 @@ bytes, so that it ends below 0x08049000 (section 3).
   break is plain RAM that reads and writes (P§2).
 
 On both kernels every byte from the end of the file to 0x0A048000
-reads as zero at entry. The 950-byte file ends just before 0x080483B6.
-On builder-hex0 the break starts at 0x080683B6, inside the dictionary
+reads as zero at entry. The 854-byte file ends just before 0x08048356.
+On builder-hex0 the break starts at 0x08068356, inside the dictionary
 space. Growing the break zeroes everything from the old break to the
 new (B2:1435-1441, P§2). Section 3.2 deals with that.
 
@@ -203,9 +203,9 @@ are an interface, in this order, 8 bytes each:
 | offset | name | content | depended on by |
 |---|---|---|---|
 | +0 | STATE | 0 interpreting, 1 compiling | `forth/010-lib.fth` (`constant`, `create`, `defer`, `interpret`, `hex-lay`, `[lit]`) and `forth/020-cc-arena.fth` (`code:`, `compiling?`, `constant`, `create`); the library stores a whole cell of 0 |
-| +8 | LATEST | address of the newest dictionary header | `forth/010-lib.fth` (`latest`, `immediate`); `forth/020-cc-arena.fth` (`fh-find`) |
+| +8 | LATEST | address of the newest word's tag byte | `forth/010-lib.fth` (`latest`, `immediate`), `forth/020-cc-arena.fth` (`fh-find`) |
 | +16 | HERE | address of the first free dictionary byte | `forth/010-lib.fth` (`here-addr`, `here`, `,`, `c,`, `allot`, `native!`); `forth/020-cc-arena.fth` (`rel32!`) |
-| +24 | LAST_FOUND | address of the header `find` matched last | `forth/010-lib.fth` (`found-immediate?`: `latest 16 +`); `forth/020-cc-arena.fth` (`fh-find` stores it) |
+| +24 | LAST_FOUND | address of the tag byte of the last word `find` matched | `forth/010-lib.fth` (`found-immediate?` reads `latest 16 +`), `forth/020-cc-arena.fth` (`fh-find` stores it) |
 | +32 | INPUT | the file descriptor `key` reads | the library's `included` and `file-key` (`forth/CONTRACT.md`, section 6) |
 | +40 | ARGV | address of the kernel's `argv[0]` slot: the entry esp plus 4 | the library's `arg` (the same) |
 
@@ -295,20 +295,23 @@ nothing the seed may rely on. The stack below and above the block is not
 zeroed on builder-hex0 (P§4): the seed MUST read nothing from the stack
 that it did not put there, except `argc` and `argv[1]`.
 
-The seed then, in an order that respects section 3.2:
+The entry code at 0x08048054 takes these steps.
 
-1. raises the break (section 3.2);
-2. stores the entry esp plus 4 in ARGV;
-3. exits with status 1 if `argc` is less than 2;
-4. opens `argv[1]`: `open` with ebx = the pointer, ecx = 0 (read only),
-   edx = 0. A result with the sign bit set is a failure (Linux returns a
-   negative errno, builder-hex0 returns -1, B2:1060-1063 and P§5): exit with
-   status 1. Otherwise the result goes into INPUT;
-5. sets esi to 0x08059000, HERE to 0x0805A000 and LATEST to the last
-   header in the file (section 6.2), and enters the outer loop (section 9).
+1. Check the break and raise it if needed (section 3.2).
+2. Pop `argc` into ecx, store esp in ARGV and push `argc` back. ARGV now
+   holds the address of the `argv[0]` slot, four bytes above the entry esp.
+3. Decrement ecx. If the count after `argv[0]` is zero or negative, exit
+   with status 1 without reading `argv[1]`.
+4. Call `open` with ebx = `argv[1]`, ecx = 0 (read only) and edx = 0.
+   If the result has its sign bit set, exit with status 1. Linux returns
+   a negative errno on failure and builder-hex0 returns -1 (B2:1060-1063
+   and P§5).
+5. Set esi to 0x08059000, LATEST to the tag of `:` at 0x08048326,
+   INPUT to the descriptor from `open` and HERE to 0x0805A000. Fall
+   through to the outer loop (section 9).
 
-The kernel's argument block stays on the return stack below everything
-the seed pushes; the seed never returns to it.
+The kernel's argument block stays intact on the return stack below
+everything the seed pushes. The seed never returns to it.
 
 ## 5. Calls and returns
 
@@ -423,47 +426,59 @@ to do, and it needs nothing beyond section 7.1's definition of `>r`.
 
 ### 6.1 Header layout
 
-A header has six fixed bytes followed by the name. Both built-in
-words and definitions made by `:` MUST use this layout. Offsets and
-sizes are in bytes.
+The header address **H** always points to the tag byte. Both LATEST
+and LAST_FOUND hold such addresses in eight-byte cells. Built-in words
+and definitions made by `:` MUST use the following layout. Offsets
+from H and sizes are in bytes.
 
 | offset | size | field |
 |---|---|---|
-| 0 | 4 | link, the absolute address of the previous header in little-endian order, or zero for the oldest |
-| 4 | 1 | flags, bit 0 (value 1) is IMMEDIATE and all other bits are zero |
-| 5 | 1 | nlen, the length of the name, 0 to 255 |
-| 6 | nlen | the name's bytes, no terminator, no padding |
-| 6 + nlen | | the word's machine code |
+| −4 | 4 | full link, present only when the distance in the tag is zero |
+| 0 | 1 | tag, twice the distance for an ordinary word, twice the distance plus 1 for an IMMEDIATE word |
+| 1 | 1 | nlen, the length of the name, 0 to 255 |
+| 2 | nlen | the name's bytes, no terminator, no padding |
+| 2 + nlen | | the word's machine code |
 
 The execution token (xt) is the address of the first instruction,
-`header + 6 + nlen`. There is no alignment step or code-field pointer.
-For example, `swap` has a four-byte name, so its xt is ten bytes past
-its header.
+`H + 2 + nlen`. There is no alignment step or code-field pointer.
+For example, `swap` has a four-byte name, so its xt is H + 6.
 
-Every address in the image fits in an i386 pointer. Storing just that
-pointer saves four bytes per header, 84 bytes for the seed's 21 words.
-LATEST and LAST_FOUND remain eight-byte cells. Reading a header with
-`@` also reads four bytes past its link. The high half includes the
-flags and name length, so even the oldest header can give a nonzero
-cell. `fh-index` in `forth/020-cc-arena.fth` MUST use only the low
-32 bits to follow a link or test for the end of the chain. It uses
-the library's `ptr@`, which reads a whole cell and masks it with
-4294967295. All eight bytes must be readable for that operation.
+To follow the link, shift the unsigned tag right by one bit. This
+discards the IMMEDIATE bit and gives a distance d in the range 0 to 127.
 
-In `forth/010-lib.fth`, `immediate` writes 1 at the address in LATEST
-plus 4. `found-immediate?` tests bit 0 at the address in LAST_FOUND
-plus 4. In `forth/020-cc-arena.fth`, `fh-insert` and `fh-find` read
-the length at +5 and the name at +6. The hash table's own links and
-header addresses still occupy a cell each.
+- If d is nonzero, the previous header is at H − d. The four bytes
+  before H can be part of the preceding word's code.
+- If d is zero, read the four bytes at H − 4 as a little-endian i386
+  pointer. That pointer is the previous header's absolute address.
+  A null pointer ends the chain. Both tag 0 and tag 1 use a full link.
+
+For example, the tag of `;` is 39 (0x27). Bit 0 marks it IMMEDIATE.
+The other bits give 19, the distance from its tag at file offset
+0x30A back to the tag of `state` at 0x2F7.
+
+In `forth/010-lib.fth`, `immediate` sets bit 0 of the tag at the address
+in LATEST with a bitwise OR. This preserves the distance, even if
+`immediate` runs twice. `found-immediate?` tests bit 0 of the tag at
+the address in LAST_FOUND.
+
+In `forth/020-cc-arena.fth`, `fh-index` follows links with `fh-prev`.
+For a full link, `ptr@` reads a whole cell at H − 4 and masks it with
+4294967295. All eight bytes must be readable. The high half includes
+the tag and length, so testing the whole cell for zero would miss
+the end of the chain. `fh-insert` and `fh-find` read the length at
+H + 1 and the name at H + 2. Hash table links and header addresses
+still occupy a cell each.
 
 ### 6.2 The chain
 
-LATEST starts as the address of one of the 21 headers, and following
-links from it MUST reach all 21 exactly once and end at a link of 0. The
-checker requires the chain order to be the file order: the first header
-in the file has link 0, each later one links to the header before it in
-the file, and LATEST starts at the last. The last header MUST NOT be `;`
-(section 12, rule 10).
+LATEST starts at the last header in the file. Following links from
+there MUST reach all 21 headers exactly once in reverse file order.
+The first header in the file MUST be `dup`, with a zero tag and a
+four-byte null link. Each of the other 20 built-in words MUST encode
+the distance to its predecessor in its tag. This saves 80 bytes over
+storing a full link for each. The last header MUST NOT be `;`
+(section 12, rule 10). At run time `:` always writes a full link,
+so the size of a new definition has no 127-byte limit.
 
 Exactly these 21 names MUST be present, and no others:
 
@@ -476,7 +491,7 @@ Appendix C has the counts.
 ## 7. The 21 words
 
 Stack effects are `( before -- after )`, top rightmost; `R:` is the
-return stack. Every word except `;` has flags 0.
+return stack. Of the 21 built-in words, only `;` is IMMEDIATE.
 
 ### 7.1 Stack, memory, arithmetic
 
@@ -509,31 +524,38 @@ repeated on this one), 443,827 of 3,234,871 multiplies had an operand of
 2^32 or more, 127,305 wrapped past 64 bits, and none had both operands
 at or above 2^32.
 
-**Divide.** MUST be exact for the whole range. The forms that occurred
-in the same count (Appendix C):
+**Divide.** The unsigned quotient MUST be exact for every nonzero
+divisor. In Appendix C's first-tcc compile, 45,061 of 1,054,373
+divisions needed more than 32 quotient bits. The only divisors at
+or above 2^32 were 2^32 (13,950 times) and 2^63 (12,283 times).
+Appendix B also tests other large divisors.
 
-- a divisor below 2^32 with a dividend of 2^32 or more and a quotient of
-  2^32 or more: 45,061 of 1,054,373 divides in the first-tcc compile.
-  This needs a 64-bit quotient. Two chained 32-bit divide instructions do
-  it: the high half first, and its remainder as the high part of the
-  second dividend;
-- a divisor of exactly 2^32 (13,950 times) or 2^63 (12,283 times, plus
-  every `0<` the library runs before `forth/020-cc-arena.fth` replaces
-  it: the library's `0<` is `2^63 / 0= 0=`);
-- no other divisor of 2^32 or more occurred, in that compile or in a
-  tool's (Appendix C). The seed MUST still be right for them: a 64-bit
-  divisor with a nonzero high half gives a quotient below 2^32, and a
-  32-step shift-and-subtract loop suffices. Start with the high half
-  of the dividend as the remainder. It is smaller than the divisor.
-  Bring in one bit of the low half per step. Before subtraction at
-  step k, the shifted remainder can be no larger than the prefix of
-  32+k dividend bits read so far. Even at step 32 it fits in 64 bits.
-  It is less than twice the divisor, so one subtraction suffices.
-  The algorithm is FREE. Appendix B has vectors for these cases.
+The algorithm is FREE. This image uses one 64-step loop for every
+divisor b. The divisor stays in edx:eax. The remainder in edi:ebx
+starts at zero. The cell at esi starts with the dividend and ends
+with the quotient.
 
-b = 0 is the caller's error and never occurs. A hardware divide fault is
-acceptable on Linux. On builder-hex0 it stops the machine, because
-vector 0 has no handler.
+1. Shift the cell left one bit, bringing its top bit into the carry.
+   Double the remainder and add that bit. The cell's low bit is now zero.
+2. Subtract b from the new remainder. If the subtraction borrows,
+   add b back and leave the low bit zero. Otherwise keep the difference
+   and set the cell's low bit to one.
+3. Repeat with `loop` until all 64 bits have been read. Jump to `drop`
+   to replace the divisor with the quotient.
+
+After k steps the low k bits of the cell hold the quotient for the
+first k dividend bits, read most significant bit first. The upper bits
+still hold the unread part of the dividend. To verify one step,
+write that prefix as q·b + r, with 0 ≤ r < b. Bringing in bit x gives
+2q·b + (2r + x). Since 2r + x < 2b, at most one subtraction is needed,
+and its success gives the next quotient bit. The trial remainder
+2r + x fits in 64 bits even for a large b because it cannot exceed
+the new dividend prefix. This also proves the bound on r for the
+next step.
+
+Division by zero is a caller error and its result is unspecified.
+A hardware divide fault would stop builder-hex0 because vector 0
+has no handler.
 
 `/` and `*` are also the library's only divide and multiply. The host
 code compiles calls to these two words and lays no multiply or divide
@@ -593,12 +615,21 @@ still pushed.
    fatal (section 9.3). The seed prints those 256 bytes, `?` and a
    newline, and exits with status 2 without reading further.
 
-The seed saves the old stack top once. Across each call to `key` it
-saves esi and the count in ecx on the return stack. Restoring esi
-discards the temporary push by `key` while retaining its byte in edx:eax.
-A count of −1 skips a comment without storing or counting its bytes.
-Only LF or end of input ends that skip. In particular, a CR after the
-backslash starts the skip and a following LF ends it.
+The seed saves the old stack top once. It puts the buffer address
+on top before calling `key`, so `key` leaves that address under the
+byte it reads. Only the count in ecx needs saving on the return stack.
+For another read, `token` discards the address with two `lodsd`
+instructions. To return, it leaves the address in place and replaces
+the byte with the length.
+
+On whitespace, `jecxz` skips the byte if the count is zero. At the
+end of a token, `loop` decrements the count and branches to the return
+path unless the original length was one. Only that length needs a
+backslash check. The return path increments the count again, restoring
+even a zero length at end of input. A lone backslash sets the count
+to −1 to skip the comment. The skip tests the delimiter too, so LF
+ends the comment at once while CR leaves the skip in effect until LF
+or end of input.
 
 Other requirements:
 
@@ -615,19 +646,23 @@ Other requirements:
 
 ### 7.4 `find` ( c-addr u -- xt | 0 )
 
-The count u has a zero high half (section 4.2). Looks up the u bytes
-at c-addr. Starts at the header LATEST holds at the
-time of the call and follows links to 0. The first header whose nlen
-equals u and whose name bytes equal the given bytes is a hit: its address
-is stored in LAST_FOUND and its xt (header + 6 + nlen) is returned. With
-no hit the result is a cell of 0; LAST_FOUND is then not relied on, and
-whether `find` writes it on a miss is FREE.
+The count u has a zero high half (section 4.2). `find` looks up the u
+bytes at c-addr, starting at the header LATEST holds at the time of
+the call. It follows the links of section 6.1 until a match or a null
+pointer. On the first match of both length and name, it stores the
+tag address H in LAST_FOUND and returns the xt (H + 2 + nlen).
+On a miss the result is a cell of 0. Whether `find` writes LAST_FOUND
+on a miss is FREE.
+
+The seed starts the link walk at the address of the LATEST cell plus 4.
+The first byte of the cell's zero high half acts as a zero tag, so
+the full-link case loads the low half of LATEST as the first header.
 
 - The comparison is byte-exact and case-sensitive. The seed compares
   all 32 bits of the count with the zero-extended length byte before
   reading any name bytes. A count of 65,539 cannot match `dup`.
-- Flags play no part. There is no hidden bit: a word is findable from the
-  moment `:` has created its header, including inside its own definition.
+- The IMMEDIATE bit plays no part. A word is findable from the moment
+  `:` has created its header, including inside its own definition.
   `fh-index` in `forth/020-cc-arena.fth` calls itself and depends on that.
 - The newest definition of a name wins, because the walk starts at LATEST.
 - c-addr may point anywhere, not only at the token buffer.
@@ -661,14 +696,16 @@ and pushes r.
 
 `state` ( -- addr ): pushes 0x08059000, the address of the STATE cell.
 
-`:` ( "name" -- ): reads one token with `token`'s semantics and creates a
-header for it at HERE:
+`:` ( "name" -- ) reads a name with `token`. Let A be the value of HERE
+after that call. The new header address H is A + 4.
 
-- link = the low four bytes of the current LATEST, flags = 0, nlen =
-  the token's length, then the name's bytes;
-- LATEST = the new header's address, at once;
-- HERE = header + 6 + nlen;
-- STATE = 1.
+- Set LATEST to H, keeping its old value for the full link at A.
+- Write the low four bytes of the old LATEST at A, a zero tag at H,
+  the length at H + 1 and the name at H + 2. Write every byte,
+  including zeros, because the library may have used this memory before.
+- Set HERE to H + 2 + nlen. The full link and header together occupy
+  6 + nlen bytes.
+- Set STATE to 1.
 
 The data stack is unchanged. At end of input the token is empty and the
 header gets nlen 0; that is not an error. `:` is not immediate: the
@@ -678,8 +715,8 @@ library calls it from inside other definitions to build headers
 lays the body itself and stores 0 into STATE. `:` lays no prologue and no
 padding.
 
-`;` ( -- ), IMMEDIATE (flags = 1): lays the three bytes `C2 04 00`
-(`ret 4`) at HERE, adds 3 to HERE, sets STATE to 0.
+`;` ( -- ) is IMMEDIATE. It lays the three bytes `C2 04 00`
+(`ret 4`) at HERE, adds 3 to HERE and sets STATE to 0.
 
 ### 7.7 Words whose address or first bytes are relied on
 
@@ -707,11 +744,12 @@ Requirements that follow, for `key` and `find`:
 4. The seed may not assume anything about registers after such a call
    beyond section 4.1.
 
-The assembler check locates both entries from their headers. Each
-five-byte region must fit in the file, contain no header and have
-just the entry label. This catches a shared return placed inside a
-patch. The check cannot prove what a computed jump or fall-through
-will do.
+The assembler check locates both entries from their headers. In this
+image the xt of `key` is at file offset 0x22C and the xt of `find` at
+0x29F. Each five-byte region must fit in the file, contain no header
+and have just the entry label. This catches a shared return placed
+inside a patch. The check cannot prove what a computed jump or
+fall-through will do.
 
 Rule 3 is a hard requirement for `token` calling `key`. For the outer
 loop calling `find` and `token`, and for `:` calling `token`, it is a
@@ -742,15 +780,15 @@ listed in `forth/CONTRACT.md`, section 4.2.
   encoding is FREE, in at most 18 bytes; no file reads those bytes back,
   and the library compiles its own literals once it has taken over. Any
   helper routine a literal calls MUST NOT be a dictionary word.
-- **`:`**: the header of section 6.1 and nothing else.
+- **`:`** lays the full link and header of section 7.6 and nothing else.
 
 In this image a literal takes 15 bytes. A five-byte `call` to the private
-helper `dpush` at 0x08048150 saves the old top. The helper returns with
+helper `dpush` at 0x0804814C saves the old top. The helper returns with
 plain `ret`. The next ten bytes load the low half (`B8 imm32`) into eax
 and the high half (`BA imm32`) into edx. The compiler uses the same code
 to emit both kinds of `call`. A word still has its nonzero name length
-in ecx. For a literal the digit loop has counted down to zero, so the
-compiler appends the two loads.
+in ecx. For a literal, `loop` has counted the digits down to zero in
+ecx, so the compiler appends the two loads.
 
 A colon definition is thus straight-line machine code, entered by the
 call of section 5 and left by the `ret 4` that `;` lays. The library
@@ -764,11 +802,12 @@ After the entry steps of section 4.3, loop forever:
 1. Read a token (section 7.3). If u = 0, exit with status 0. This holds
    in compile state as well.
 2. Look it up (section 7.4).
-3. Found: if the header's IMMEDIATE bit is set, or STATE is 0, execute
-   the word. Otherwise compile a call to it (section 8).
-4. Not found: the token must be an unsigned decimal number (9.2). If
-   STATE is 0 push it; otherwise compile it as a literal.
-5. Neither: fatal (9.3).
+3. On a hit, execute the word if bit 0 of the tag at the address in
+   LAST_FOUND is set or STATE is 0. Otherwise compile a call to it
+   (section 8).
+4. On a miss, try to read the token as an unsigned decimal number (9.2).
+   If STATE is 0 push the number. Otherwise compile it as a literal.
+5. An invalid digit is fatal (9.3).
 
 ### 9.1 Executing a word
 
@@ -857,8 +896,8 @@ Every row was measured (P§n) unless marked "read".
 
 - The interface permits any image up to 4096 bytes. Section 12 pins
   the size and hash of this implementation.
-- The order of the 21 words in the file and in the chain, and which one
-  is last (except that it is not `;`).
+- The order of the words after `dup`, provided each distance fits in
+  seven bits, the chain follows section 6.2 and `;` is not last.
 - Where the entry code and the internal routines sit, how many there
   are, and their names.
 - Which scratch register holds what inside a routine.
@@ -984,18 +1023,21 @@ rules:
      one-byte `90+r` form) and `xchg` between a register and memory both
      pass **[measured]**. Two 8-bit registers differ even with al
      (`xchg al, bl`: `86 D8` and `86 C3`); the file has none.
-   - A `call` or `jmp` takes a label or a 32-bit register, a
-     conditional jump a label. Use only `call`, `jmp`, `jcc` and `ret`
-     to transfer control, with the mnemonic in lower case. The checker
-     rejects the other transfers it knows by name (`loop`, `jcxz`,
-     `retf`, `iret`, `syscall`, `enter`, `leave` and their kin) and
-     matches names in lower case only: an upper-case `JMP`, or an
-     instruction outside its list such as `int3` or `ud2`, passes it
-     **[measured]**. The file has neither.
+   - Use only `call`, `jmp`, conditional jumps (`jcc` and `jecxz`),
+     `loop` and `ret` to transfer control, with the mnemonic in lower
+     case. A call or jump takes a label, as does `loop`. Only `call`
+     and `jmp` may take a 32-bit register instead. The checker rejects
+     other transfers it knows by name (`loope`, `jcxz`, `retf`, `iret`,
+     `syscall`, `enter`, `leave` and their kin). It matches names in
+     lower case only. An upper-case `JMP`, or an instruction outside
+     its list such as `int3` or `ud2`, passes it **[measured]**. The
+     file has neither.
 8. **Branch notes.** A branch or call to a label carries
-   `(rel8 = 0xA - 0xB)` or `(rel32 = 0xA - 0xB)`: A the target's file
-   offset, B the offset just past the line, and A - B the displacement
-   in the line's last 1 or 4 bytes; the opcode before it is 1 or 2 bytes.
+   `(rel8 = 0xA - 0xB)` or `(rel32 = 0xA - 0xB)`. A is the target's file
+   offset and B is the offset just past the line. A − B is the signed
+   displacement in the line's last 1 or 4 bytes, following a 1- or
+   2-byte opcode. Both `loop` and `jecxz` require `rel8`. A transfer
+   through a register or a non-branch takes no relative note.
 9. **Addresses as operands.** A numeric operand inside the image
    (0x08048000 up to 0x08048000 + file size) MUST be the address of a
    routine heading (not of a local label), unless the instruction carries
@@ -1005,19 +1047,27 @@ rules:
     `mov esi, STATE` MUST read `mov dword [esi+8], 0x0804NNNN (NAME header)`.
     Exactly one such initializer is allowed. At this point the empty
     data stack and the sysvar page share the same base, so `[esi+8]`
-    addresses LATEST. In this image the initializer names the `:` header
-    at 0x08048383. NAME must be the last header in the file. The walk
-    from there must reach all 21 headers of section 6.2 once, in reverse
-    file order, and end at a link of 0. NAME cannot be `;`, because the
-    checker splits the comment at `;` first.
-11. **Dictionary headers.** `;; --- NAME @ 0xNNN --- header`, with
-    `  IMMEDIATE` (two spaces) appended for an immediate word, then
-    exactly four byte lines:
-    `link  = 0x0804NNNN (PREVNAME)` or `link  = 0 (end of chain)` (4
-    bytes), `flags = 0` or `flags = 1 (IMMEDIATE)` (1 byte),
-    `nlen  = N` (1 byte), `name  = "NAME"` (N bytes),
-    and then at once a routine heading at header offset + 6 + N.
-    PREVNAME is the header before this one in the file.
+    addresses LATEST. In this image the initializer names the `:` tag
+    at 0x08048326. NAME must be the last header in the file. It cannot
+    be `;`, because the checker splits the instruction comment at `;`
+    first. The checker reads the address from the instruction's last
+    four bytes and walks the image by section 6.1, independently of
+    the field comments. It must visit all 21 headers of section 6.2
+    once, in reverse file order, and finish at a null pointer.
+11. **Dictionary headers.** The first header MUST be `dup`. Immediately
+    before its tag, a separate line of four zero bytes has the comment
+    `link  = 0 (end of chain)`. Each heading
+    `;; --- NAME @ 0xNNN --- header` gives the file offset of the tag.
+    Append `  IMMEDIATE` (two spaces) to the heading of `;` alone.
+    Exactly three byte lines follow each heading.
+    - `tag   = 0 (full link)` for `dup`. For each later header use
+      `tag   = T (D back to PREVNAME)`, adding `, IMMEDIATE` inside
+      the parentheses for `;`. D is the distance in bytes to the
+      preceding header's tag in the file and PREVNAME is its name.
+      The byte T must be twice D plus the IMMEDIATE bit.
+    - `nlen  = N` gives the length as one byte.
+    - `name  = "NAME"` gives the N bytes of the name from the heading.
+      A routine heading follows immediately at the tag offset + 2 + N.
 12. **The convention.** Checked from the text, as far as text can show
     it: a `call` whose operand is a register, or is the routine whose
     heading directly follows a dictionary header (a word's code), MUST
@@ -1025,7 +1075,8 @@ rules:
     label lines may stand between. Between a dictionary header and the
     next heading of either kind there MUST be no `ret` but `ret 4`. A
     routine with its own heading that is not a word's code may end in
-    `ret`.
+    `ret`. The checker also enforces the five-byte regions of `key`
+    and `find` described in section 7.7.
 13. **The image.** When the file checked is `seed/000-seed.hex0` and
     `seed-forth` exists at the repository root, it must equal the bytes
     as the script reads them.
@@ -1034,13 +1085,13 @@ Keep the spacing shown, especially in the LATEST initializer and the two
 spaces before `IMMEDIATE`. The checker matches those forms literally.
 
 **The pinned image.** Step 01 of `./check-all.sh` rebuilds `seed-forth`,
-checks that it occupies 950 bytes, compares its SHA-256 with
+checks that it occupies 854 bytes, compares its SHA-256 with
 `tests/pins/seed.sha256` and checks the comments against the bytes.
 Rule 13 compares the checker's
 reading of the hex with the output of hex0-seed. Steps 14 and 15 compare
 builder-hex0's assembly with the host's. After `seed/build.sh`,
 `sha256sum seed-forth` must give
-`1345d8846119a87639d6fad37a6e5d3ec8e2f30601412d9542ed8c77d40c726f`.
+`2f8da5ade88d11fcd91ac4a0e6ddf68947c3710ecf9668896633bfae2f0d7dff`.
 
 ## 13. Acceptance
 
@@ -1053,13 +1104,13 @@ These need only the seed.
 
 | check | step | what it proves |
 |---|---|---|
-| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 950 bytes |
+| `seed/build.sh` | 01 | hex0-seed assembles the file into `./seed-forth`, 854 bytes |
 | `python3 tests/seed/asm-check.py` | 01 | section 12 |
 | `tests/seed/test.sh` | 02 | the cases below and the arithmetic comparisons must all pass |
 | `tests/seed/test.sh --strace` | 03 | the same cases under `strace -f` (`tests/seed/strace-check.py`): the only calls are `brk`, `open`, `read`, `write` and `exit`; `open` once per case, twice in the two cases whose own Forth calls `open` through `syscall6` (the INPUT case and the failed `open`), and not at all with no argument; no `read` of descriptor 0; every `read` has count 1; no `brk` below the current break |
 | `tests/seed/boot-check.sh` | 14 | builder-hex0's built-in `hex0` assembles the same source in a boot, the result equals the host's `./seed-forth`, and it runs there |
 
-`tests/seed/test.sh` runs 80 cases. Except for the two startup failures,
+`tests/seed/test.sh` runs 83 cases. Except for the two startup failures,
 each puts seed-level Forth in a file and runs `./seed-forth FILE`.
 Cases that need `emit` or `die` use a two-line prelude defining them
 with `syscall6` and Linux's i386 call numbers (4 for write and 1 for exit).
@@ -1087,18 +1138,25 @@ with `syscall6` and Linux's i386 call numbers (4 for write and 1 for exit).
 - A word found by `token find` runs. The newest definition wins, a
   definition can find itself and a miss gives a whole cell of zero.
   A count of 65,539 for the bytes of `dup` gives a miss. For `swap`,
-  the xt must equal the header in LAST_FOUND plus 10.
+  the xt must equal the tag address in LAST_FOUND plus 6. The tag of
+  `dup` and the four-byte link just before it must both be zero.
 - `key` returns the byte right after the delimiter that ended its token,
   and 0 at the end of the file.
-- `:` at the end of the file makes a six-byte header with an empty
-  name. HERE and the xt are both six bytes past its start.
-- A new header links to its predecessor through its first four bytes.
-  Its flags byte is zero. The header of `;` has flags 1.
+- `:` at the end of the file writes a full link and an empty name.
+  HERE and the xt are both two bytes past the tag.
+- `:` sets STATE to 1. It writes a four-byte pointer to the previous
+  tag, followed by a zero tag. The IMMEDIATE bit of `;` is set and
+  executing it sets STATE to 0.
+- For a gap of 127 bytes between tags, a test replaces the full link
+  with tag 254 and invalidates the old pointer. Applying `immediate` twice
+  must give tag 255, preserve lookup of older words and execute the
+  word once at compile time. For a 128-byte gap the test checks the
+  zero tag and full pointer written by `:`.
 - `;` lays `C2 04 00` and a compiled call starts with `6A 00 E8`.
   In `: nop ; : w nop ;` the call reaches back 17 bytes from its end,
-  across the seven-byte call, the seven-byte header of `w` and the
-  three-byte return of `nop`. A recursive call at the start of a body
-  reaches back seven bytes.
+  across the seven-byte call, the seven bytes for the link and header
+  of `w` and the three-byte return of `nop`. A recursive call at the
+  start of a body reaches back seven bytes.
 - The five traces of section 5.2 exercise `execute`, `r@`, `branch`,
   `0branch` both ways, and a definition ending in a jump to `>r`.
 - Opening a second file with `syscall6` and storing its descriptor in
@@ -1116,7 +1174,7 @@ way, in Python: 64-bit cells as Python integers, the words of section
 7.1 by this document's definitions, numbers by 9.2, the fatal error by
 9.3, and straight-line definitions. `test.sh` compares every case's
 expectation with it and fails on a disagreement. It computes 48 of the
-80 cases, among them every word of 7.1 on values with a nonzero high
+83 cases, among them every word of 7.1 on values with a nonzero high
 half and Appendix B's vectors, and declines the rest. The cases with no
 second opinion are those that need `token`, `find`, `key` or `syscall6`,
 the system variables (LATEST, HERE, INPUT, ARGV, STATE), a return
@@ -1141,7 +1199,7 @@ bytes of 2,490 results with Python integers, once interpreted and once
 compiled. The program writes the bytes of a stored cell directly so
 a faulty division cannot also change how the answer is displayed.
 The inputs cover each divisor width, numbers adjoining exact multiples,
-wide products and decimal wraparound. Step 03 traces the 80 cases
+wide products and decimal wraparound. Step 03 traces the 83 cases
 on native i386 support. Step 02 can also run under `I386_RUNNER=qemu-i386`.
 
 ### 13.2 With the host files
@@ -1171,7 +1229,7 @@ without it. kaem has its own pin, `tinycc/kaem`.
 
 When changing the pinned image, check the following.
 
-- `check-all.sh` step 01 tests the size, 950 bytes. Check the size and
+- `check-all.sh` step 01 tests the size, 854 bytes. Check the size and
   hash references in `README.md`, `CLAUDE.md`, `seed/README.md` and
   `tinycc/README.md` as well.
 - Step 01 checks `tests/pins/seed.sha256` against the assembled file.
@@ -1235,7 +1293,8 @@ used to map the x86-64 seed's interface onto this one; that table is in
 | return stack | esp, 8-byte return cells made by `push 0` and `ret 4` (5) |
 | sysvar base register | none |
 | sysvars | STATE +0, LATEST +8, HERE +16, LAST_FOUND +24, INPUT +32, ARGV +40 (3.3) |
-| header | absolute link 4 bytes, flags 1, nlen 1, name, code at +6 + nlen (6.1) |
+| header | tag at H, length at H + 1, name at H + 2, code at H + 2 + nlen (6.1) |
+| link | tag bit 0 marks IMMEDIATE, bits 1–7 give the distance back in bytes, zero distance selects a four-byte pointer at H − 4 (6.1) |
 | `find` and LAST_FOUND | 7.4 |
 | `'` | `token find`: the xt, a cell with a zero high half |
 | `execute` | `>r ;`, a `ret 4` into the xt (5.2) |
@@ -1314,7 +1373,7 @@ seed the text exits 0, and with one expectation made wrong it exits 1
 
 The word counts below use the current files. The build measurements
 come from earlier revisions. The i386 measurements in section 9 of
-`forth/CONTRACT.md` also predate the four-byte links.
+`forth/CONTRACT.md` also predate the change from eight-byte links.
 
 **Uses of the 21 words** **[measured]** on this tree: tokens equal to
 the name, outside `\` comments (a `( )` comment is not skipped, so a
@@ -1327,18 +1386,18 @@ word, which is built on the seed's.
 
 | word | the library (010) | the arena file (020) | the other layers, the drivers and the jobs |
 |---|---:|---:|---:|
-| `dup` | 45 | 21 | 432 |
-| `drop` | 19 | 11 | 285 |
+| `dup` | 46 | 23 | 432 |
+| `drop` | 19 | 12 | 285 |
 | `swap` | 37 | 29 | 217 |
 | `>r` | 15 | 11 | 175 |
 | `r>` | 16 | 13 | 189 |
 | `@` | 25 | 40 | 1188 |
 | `!` | 19 | 37 | 628 |
-| `c@` | 14 | 7 | 50 |
+| `c@` | 15 | 8 | 50 |
 | `c!` | 6 | 3 | 16 |
-| `+` | 33 | 34 | 248 |
+| `+` | 31 | 32 | 248 |
 | `*` | 6 | 5 | 112 |
-| `/` | 12 | 3 | 69 |
+| `/` | 12 | 4 | 69 |
 | `nand` | 6 | 2 | 1 |
 | `0=` | 23 | 13 | 193 |
 | `key` | 2 | 0 | 2 |
@@ -1346,8 +1405,8 @@ word, which is built on the seed's.
 | `find` | 2 | 1 | 0 |
 | `syscall6` | 6 | 0 | 0 |
 | `state` | 11 | 4 | 0 |
-| `:` | 103 | 96 | 586 |
-| `;` | 100 | 92 | 635 |
+| `:` | 103 | 97 | 586 |
+| `;` | 100 | 93 | 635 |
 
 The next three measurements guided the design of the i386 seed. They
 used the x86-64 seed and library of the route at tag
@@ -1409,8 +1468,21 @@ including operands that are assembler constants (`mov eax, [HERE]`).
 They differ on register-to-register `xchg` without eax (section 12,
 rule 7), which no line uses.
 
-**Current image** **[measured]** by `tests/seed/asm-check.py`. GNU as
-and llvm-mc agree with all 950 bytes of hex. The 28 ELF fields take
-84 bytes, the 84 fields of the 21 dictionary headers take 183 bytes,
-and 331 instructions take 683 bytes. The checker verifies 46 heading
-addresses, 52 labels and 61 relative branch notes (four checks each).
+**Image sizes** **[measured]** by `tests/seed/asm-check.py`. GNU as
+and llvm-mc agree with all 854 bytes of the current image. The table
+compares it with the seed that used a four-byte pointer for each word.
+
+| part | `393b8fb` | current |
+|---|---:|---:|
+| 28 ELF fields | 84 bytes | 84 bytes |
+| 21 dictionary headers | 84 fields, 183 bytes | 64 fields, 103 bytes |
+| instructions | 331, 683 bytes | 321, 667 bytes |
+| total | 950 bytes | 854 bytes |
+| heading addresses | 46 | 46 |
+| labels | 52 | 54 |
+| relative branch notes | 61 | 60 |
+
+The 64 dictionary fields are 21 tags, 21 lengths, 21 names and the
+full link before `dup`. The checker makes four checks per relative
+branch note and one more for each of three `loop` instructions and
+one `jecxz` (244 checks in all).

@@ -293,7 +293,7 @@ The host reads the drive (`tinycc/hex0-records.py`) and hashes:
 
 | file | expected | the boot |
 |---|---|---|
-| `/seed-forth` | `1345d884…`, hex0-seed's assembly of the same source on the host | same |
+| `/seed-forth` | `2f8da5ad…`, hex0-seed's assembly of the same source on the host | same |
 | `/x86/bin/kaem` | `d87baff1…` (pinned: the seed's build on Linux) | same |
 | `/x86/bin/` the eleven tools, `/boot/ungz`, `/boot/untar` | pinned: the seed's builds on Linux | same |
 | `/usr/bin/tcc-mes` | `92d11438…` (pinned; MesCC's is `2b15c85f…`) | same |
@@ -337,10 +337,10 @@ Two documents specify what runs on builder-hex0 below the C compiler:
 - `seed/SPEC.md`: the seed, an i386 Forth with 64-bit cells that
   builder-hex0's built-in `hex0` assembles in the boot.  It takes its
   Forth source by file name, because descriptor 0 there is the disk
-  stream. The assembled seed is 950 bytes including its ELF headers.
+  stream. The assembled seed is 854 bytes including its ELF headers.
   `tests/seed/asm-check.py` compares it with the output of GNU as and
   llvm-mc on its comments. The other checks are
-  `tests/seed/test.sh` (the 80 cases of SPEC 13.1, and all of them
+  `tests/seed/test.sh` (the 83 cases of SPEC 13.1, and all of them
   again under strace), and `tests/seed/boot-check.sh` (builder-hex0
   assembles the source in a boot, the seed runs a Forth file there, and
   the binary it built equals the host's).

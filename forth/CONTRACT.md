@@ -157,7 +157,7 @@ definitions that depend on the machine:
 | `exit,` | | `ret,` |
 | `create` | the data area's address | `here 21 +` |
 | `defer-code-size` | | 35 = 18 + 7 + 7 + 3 |
-| `native!` | a jump over a word's first 5 bytes | `E9 rel32`. Every library word it redirects is at least 10 bytes long (a call and a return). The seed's `key` and `find` occupy 26 and 42 bytes before the next header. |
+| `native!` | a jump over a word's first 5 bytes | `E9 rel32`. Every library word it redirects is at least 10 bytes long (a call and a return). The seed's `key` and `find` occupy 26 and 50 bytes before the next header. |
 
 Before `c{ }` exists the library lays these bytes with decimal `N c,`;
 each such line carries the hex and the instruction as its comment, and
@@ -172,9 +172,9 @@ why they hold:
   5.2 traces all four).
 - the control-flow words `if,` to `again,`, and `until,`: the cell
   after a branch call is laid by `,` and read by `@`, 8 bytes.
-- `immediate` and `found-immediate?` reach the flags at header offset 4,
-  just after the i386 link (SPEC 6.1). LATEST and LAST_FOUND still hold
-  whole cells.
+- LATEST points to the newest header's tag byte (SPEC 6.1). `immediate`
+  sets bit 0 of that byte, preserving the other bits. `found-immediate?`
+  tests bit 0 of the tag that LAST_FOUND points to.
 - `,4`: `256 /` on a 64-bit cell, with the seed's unsigned `/`.
 - `compile-literal`, `hex-lay`: built on `push-imm64,` and `call,`.
 
@@ -249,14 +249,20 @@ This preserves the base address modulo eight. A dictionary buffer can
 begin at any byte. `cc/test-020-cc-arena.fth` checks the stride for a
 nine-byte request and an eight-byte request.
 
-The hash walk (`fh-insert`, `fh-index`, `fh-find`) uses 4,096 eight-byte
-buckets. Each 16-byte node holds two cells, a link and a header address.
-In the dictionary itself, `fh-index` reads a four-byte link with `ptr@`.
-The name length is at offset 5 and the name starts at offset 6.
-`fh-find` writes LAST_FOUND through `latest 16 +`.
-`' find ' fh-find native!` puts it in place of the seed's
-`find`. Everything after it in the file (the lexer's state block,
-`cc-die`, `cc-check-cap`, `cc-alloc`) is Forth as well.
+The hash table uses 4,096 eight-byte buckets. Each 16-byte node holds
+two cells, a link and a header address. `fh-index` walks the dictionary
+with `fh-prev`, then calls `fh-insert` on new headers oldest first.
+Bits 1–7 of the tag give the distance in bytes back to the previous
+header. If the distance is zero, `fh-prev` reads the four-byte pointer
+before the tag with `ptr@`. Every word defined by `:` uses this form,
+as does `dup`, whose pointer is zero.
+
+The name length is at header offset 1 and the name starts at offset 2.
+On a match, `fh-find` stores the tag address in LAST_FOUND through
+`latest 16 +` and returns the xt just past the name.
+`' find ' fh-find native!` redirects the seed's `find` to `fh-find`.
+The rest of the file (the lexer's state block, `cc-die`, `cc-check-cap`,
+`cc-alloc`) is Forth as well.
 
 There is no buffered `key`: input is section 6's, in Forth.
 
@@ -463,7 +469,7 @@ source path of 85 bytes. Step 15 checks path independence in the boot
 ## 7. The boot
 
 `tinycc/one-boot-disk.py` writes the disk. Only builder-hex0's stage 1
-comes preassembled. The kernel's built-in `hex0` assembles the 950-byte
+comes preassembled. The kernel's built-in `hex0` assembles the 854-byte
 seed. The seed builds kaem, which runs the rest of the build.
 `tests/tinycc/one-boot-check.sh` boots the disk and compares all 32
 exports (section 9).

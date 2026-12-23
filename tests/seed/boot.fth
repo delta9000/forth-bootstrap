@@ -13,10 +13,11 @@
 : nl 10 emit ;
 : - dup nand 1 + + ;
 : and nand dup nand ;
+: or dup nand swap dup nand nand ;
 : here state 16 + @ ;
 : , here ! here 8 + state 16 + ! ;
 : c, here c! here 1 + state 16 + ! ;
-: immediate 1 state 8 + @ 4 + c! ;
+: immediate state 8 + @ dup c@ 1 or swap c! ;
 
 \ Control flow as forth/010-lib.fth builds it: a call to branch or 0branch
 \ followed by a cell holding the target.  mark lays an empty cell and leaves

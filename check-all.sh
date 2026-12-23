@@ -7,12 +7,12 @@
 #
 # The seed (seed/SPEC.md 13.1)
 #   01  seed/build.sh: hex0-seed assembles seed/000-seed.hex0
-#       into the 950-byte seed-forth pinned in tests/pins/seed.sha256;
+#       into the 854-byte seed-forth pinned in tests/pins/seed.sha256;
 #       tests/seed/asm-check.py:
 #       its comments equal GNU as, and llvm-mc where installed (needs as)
 #   02  tests/seed/test.sh: the seed's own cases; tests/reference.py
 #       computes the expected status and output again, in Python, for the
-#       cases that are arithmetic, stack or memory (48 of 80)
+#       cases that are arithmetic, stack or memory (48 of 83)
 #   03  the same cases under strace, each run's system calls checked
 #       (needs strace)
 # The Forth library and the compiler
@@ -121,7 +121,7 @@ probed() {
 }
 
 need 01-seed as python3 && run "01-seed" sh -c \
-    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 950 ] &&
+    'seed/build.sh && [ "$(wc -c < seed-forth)" -eq 854 ] &&
     sha256sum -c tests/pins/seed.sha256 && python3 tests/seed/asm-check.py'
 run "02-seed-tests" tests/seed/test.sh
 need 03-seed-strace strace python3 && run "03-seed-strace" tests/seed/test.sh --strace

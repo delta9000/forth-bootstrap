@@ -1,6 +1,6 @@
 # forth-bootstrap
 
-A **950-byte Forth** runs a C compiler written in Forth. In one boot
+An **854-byte Forth** runs a C compiler written in Forth. In one boot
 it builds the command runner, eleven tools and the first TinyCC.
 The build continues until TinyCC and its libraries match the bytes
 published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
@@ -32,7 +32,7 @@ uses neither compiler.
 
 ```
 builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
- └─ hex0  seed/000-seed.hex0       ->  /seed-forth          (950 bytes)
+ └─ hex0  seed/000-seed.hex0       ->  /seed-forth          (854 bytes)
      └─ Forth library (forth/010-lib.fth, 020-cc-arena.fth)
          └─ C compiler in Forth (cc/030 to 119)
              ├─ kaem, sha256sum, ungz, untar, simple-patch, ... against M2libc
@@ -43,11 +43,11 @@ builder-hex0 (live-bootstrap's kernel; its stage 1 is the one binary)
 ```
 
 The [seed](seed/README.md#what-fits-in-one-kib) has 21 words and
-64-bit cells. Its 950 bytes include the ELF headers. At `68d4fb5`
+64-bit cells. Its 854 bytes include the ELF headers. At `68d4fb5`
 the kernel assembled a 1,020-byte Forth and a separate 632-byte
-command runner. Starting Forth directly brings **1,652 bytes down
-to 950** for the programs the kernel assembles. This count excludes
-both kernel stages, the Forth sources and the C inputs.
+command runner. The smaller Forth starts directly, bringing the
+programs the kernel assembles **from 1,652 bytes down to 854**.
+The count excludes both kernel stages and the Forth and C sources.
 
 Why it is built this way:
 
@@ -155,7 +155,7 @@ builds makes the pinned `tcc-boot0` every time, and steps 10 and 15 check
 that.  The ones to start with:
 
 ```sh
-seed/build.sh                       # seed-forth, 950 bytes
+seed/build.sh                       # seed-forth, 854 bytes
 tinycc/build-first-tcc.sh           # the seed builds the tools and the first tcc on the host
 tests/tinycc/junction-check.sh           # live-bootstrap's step from that tcc, in a sandbox
 tests/tinycc/one-boot-check.sh      # the route: one boot of builder-hex0 from sources
