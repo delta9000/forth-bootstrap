@@ -57,6 +57,7 @@ disk.img  On the default route, STAGE1 and the stage-2 hex0 source
     are padded to sector 175. With --forth the prefix ends at sector
     257. Append the items and pad to 64 MiB on either route.
 """
+from hashlib import sha256
 import os, sys, tarfile
 
 IN = "build-out/tinycc-inputs"
@@ -197,15 +198,29 @@ def script(lines):
     return "\n".join(out) + "\n"
 
 
-def tree(root):
-    """Every regular file under root, as repository paths."""
-    found = []
-    for d, ds, fs in os.walk(root):
-        # A submodule's .git may be a host path or a repository tree.
-        ds[:] = sorted(name for name in ds if name != ".git")
-        found += [os.path.join(d, f) for f in sorted(fs)
-                  if f != ".git" and os.path.isfile(os.path.join(d, f)) and not os.path.islink(os.path.join(d, f))]
-    return found
+# Only the files the compiler reads belong on the disk. Walking the
+# checkout would also pick up local builds, tests and other CPU targets.
+M2LIBC = """
+bootstrappable.c bootstrappable.h ctype.c ctype.h fcntl.c fcntl.h
+stdarg.h stddef.h stdio.c stdio.h stdlib.c stdlib.h string.c string.h
+sys/stat.h sys/types.h sys/utsname.h sys/wait.h unistd.h
+x86/linux/fcntl.c x86/linux/sys/stat.c x86/linux/unistd.c
+""".split()
+KAEM_FILES = "kaem.c kaem.h kaem_globals.c kaem_globals.h variable.c".split()
+
+
+def check_archives():
+    """Verify the three source archives before reading any build instructions."""
+    with open("tinycc/SOURCES") as manifest:
+        sources = manifest.read()
+    entries = [line.split() for line in sources.splitlines()]
+    if [path for _, path in entries] != [f"{IN}/{name}" for name in ARCHIVES]:
+        sys.exit("tinycc/SOURCES must list the three input archives in disk order")
+    for expected, path in entries:
+        with open(path, "rb") as archive:
+            if sha256(archive.read()).hexdigest() != expected:
+                sys.exit(f"{path}: archive digest differs from tinycc/SOURCES")
+    return sources
 
 
 def repository_files(forth):
@@ -219,10 +234,12 @@ def repository_files(forth):
               "tinycc/direct-input.c", "tinycc/mes-libc.c", "tinycc/mes-libc-native.c",
               "tinycc/hex0-export.c"]
     files += [f"tinycc/tools/{patch}.{side}" for _, patch in PATCHED for side in ("before", "after")]
-    files += tree("vendor/stage0-posix/M2libc")
+    files += [f"vendor/stage0-posix/M2libc/{name}" for name in M2LIBC]
     files += [f"{X}/{t}.c" for t in STOCK + [t for t, _ in PATCHED]]
-    files += tree(KAEM)
-    files += [f"vendor/mescc-tools/M2libc/bootstrappable.{e}" for e in ("c", "h")]
+    files += [f"{KAEM}/{name}" for name in KAEM_FILES]
+    # Kaem quotes ../M2libc/bootstrappable.h. Its <bootstrappable.c>
+    # comes from the stage0-posix include directory above.
+    files.append("vendor/mescc-tools/M2libc/bootstrappable.h")
     return files
 
 
@@ -299,9 +316,10 @@ def main():
         sys.exit("usage: one-boot-disk.py OUT STAGE1 | OUT PREFIX --forth")
     out, stage1 = sys.argv[1:3]
     forth = len(sys.argv) == 4
+    sources = check_archives()
     os.makedirs(out, exist_ok=True)
     with open(f"{out}/start.fth", "wb") as f:
-        # The resident Forth has already loaded the library from sector 1.
+        # The resident Forth has already loaded the library from the boot text.
         if not forth:
             f.write(open("forth/010-lib.fth", "rb").read())
             f.write(b"\n")
@@ -314,8 +332,6 @@ def main():
     with open(f"{out}/one-boot.kaem", "w") as f:
         f.write(job)
     # tinycc/SOURCES, with the paths the archives have in the boot
-    sources = open("tinycc/SOURCES").read()
-    assert sources.count(f"  {IN}/") == len(ARCHIVES)
     with open(f"{out}/distfiles.SHA256SUM", "w") as f:
         f.write(sources.replace(f"  {IN}/", "  /external/distfiles/"))
     with open(f"{out}/export.list", "w") as f:
@@ -327,7 +343,7 @@ def main():
         f.write(image(stage1, lst, forth))
     n = sum(l.startswith("d ") for l in lst)
     count = sum(l.startswith("f ") for l in lst)
-    print(f"one-boot-disk: {n} directories, {count} files, no program among them")
+    print(f"one-boot-disk: {n} directories, {count} input files")
 
 
 main()

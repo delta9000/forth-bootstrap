@@ -172,20 +172,23 @@ fi
 [ "$handoff" = "$expected" ] &&
     grep -aFq ' +> /seed-forth /boot/start.fth /tinycc/jobs/tool.fth ' "$OUT/boot.txt" \
     || fail "missing the first Forth job or a tool build under kaem (log: $OUT/boot.log)"
-# sha256sum -c in the boot: our line for the three archives, pass1.kaem's for tcc's
-checks=$(grep -ac ': OK$' "$OUT/boot.txt" || true)
-[ "$checks" -eq 4 ] || fail "saw $checks of 4 archive checks in the boot (log: $OUT/boot.log)"
-echo "one-boot-check: $checks archive checksums OK in the boot"
+# The three archives in disk order, then live-bootstrap's second tcc check.
+# The console wraps the long live-bootstrap file name just before "gz".
+expected=$(awk '{print $2 ": OK"} NR == 1 {first=$2} END {print first ": OK"}' "$OUT/distfiles.SHA256SUM")
+checks=$(sed -n '/^\/external\/distfiles\/live-bootstrap-.*\.tar\.$/{N;s/\n//;}; /: OK$/p' "$OUT/boot.txt")
+[ "$checks" = "$expected" ] || fail "wrong archive checks in the boot (log: $OUT/boot.log)"
+echo "one-boot-check: 4 archive checksums OK in the boot"
 grep -aE '^(tcc version|Build finished)' "$OUT/boot.txt" || true
 
 # ---- what the boot exported ----
-python3 -I tinycc/hex0-records.py "$OUT/disk.img" 0 > "$OUT/export.sha256"
-grep -qxF '# end: end' "$OUT/export.sha256" || { tail -20 "$OUT/boot.log" >&2; fail "no export from the boot"; }
+python3 -I tinycc/hex0-records.py "$OUT/disk.img" 0 --strict "$OUT/export.list" > "$OUT/export.sha256" \
+    || fail "invalid export stream (log: $OUT/boot.log)"
 bad=0
 checked=0
+matched_upstream=0
 check() {    # PATH WANT WORD NOTE: one line, WORD when PATH's sha256 is WANT
     local got
-    got=$(sed -n "s|^\([0-9a-f]\{64\}\)  $1\$|\1|p" "$OUT/export.sha256")
+    got=$(awk -v path="$1" '$2 == path {print $1}' "$OUT/export.sha256")
     checked=$((checked + 1))
     if [ -n "$got" ] && [ "$got" = "$2" ]; then
         echo "  $3  $got  $1${4:+ ($4)}"
@@ -211,6 +214,10 @@ for t in $(sed -n 's|^/x86/bin/||p' "$OUT/export.list" | grep -vx kaem); do
     check /x86/bin/$t "$(pin tinycc/bin/$t)" "pin "
 done
 echo "one-boot-check: the boot's files against live-bootstrap's steps/tcc-0.9.26/tcc-0.9.26.x86.checksums"
+# The first ten exports are the ten paths in the upstream manifest.
+# A duplicated line must not displace the check for a different file.
+diff -u <(head -n 10 "$OUT/export.list") <(awk '{print $2}' "$published") \
+    || fail "the published checksums do not cover the first ten exports in order"
 while read -r want path; do
     case $path in
         /usr/bin/tcc-mes)
@@ -219,7 +226,8 @@ while read -r want path; do
         /usr/bin/tcc-boot0)
             check $path "$(pin tinycc/junction/usr/bin/tcc-boot0)" "pin " \
                 "MesCC's is ${want:0:8}...; equals tests/pins/tinycc.sha256" ;;
-        *) check $path "$want" same ;;
+        *) check "$path" "$want" same
+           matched_upstream=$((matched_upstream + 1)) ;;
     esac
 done < "$published"
 echo "one-boot-check: what tcc-mes made in the boot, against tests/pins/tinycc.sha256"
@@ -227,11 +235,13 @@ for f in crt1.o crti.o crtn.o libc.a tcc/libtcc1.a libgetopt.a; do
     check /first/${f##*/} "$(pin tinycc/first/usr/lib/mes/$f)" "pin "
 done
 check /usr/bin/hex0-export "$(pin tinycc/first/usr/bin/hex0-export)" "pin "
+[ "$checked" = 32 ] && [ "$matched_upstream" = 8 ] || fail "expected 32 checks including 8 published digests"
 [ "$checked" = "$(wc -l < "$OUT/export.list")" ] || fail "$checked files compared, $(wc -l < "$OUT/export.list") exported"
 [ "$bad" = 0 ] || fail "$bad file(s) differ (log: $OUT/boot.log)"
 if [ "$route" = Forth ]; then
     python3 -I boot/snapshot.py "$OUT"
 fi
+echo "one-boot-check: 8 published digests, 23 local build pins, 1 route-specific Forth pin"
 echo "one-boot-check: OK, $checked files; live-bootstrap's published tcc-0.9.26 reached on $route"
 if [ "$route" = Forth ]; then
     echo "  in one boot from sources with only the 512-byte Forth sector preassembled"

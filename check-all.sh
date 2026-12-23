@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# check-all.sh -- the repository's checks in one run (about two minutes).
+# ./check-all.sh --forth   Check the direct Forth boot through TinyCC.
+# ./check-all.sh           Check the builder-hex0 route described below.
 #
 # The route: builder-hex0's built-in hex0 assembles seed/000-seed.hex0.
 # The seed compiles kaem, the tools and the first tcc.
@@ -75,6 +76,19 @@
 # console shows one OK, SKIP or FAIL line per step and the verdict.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# The direct boot starts without a host Forth, an i386 Linux process
+# or the builder-hex0 archive. Fail if prerequisites are missing.
+if [ "${1:-}" = --forth ]; then
+    [ "$#" = 1 ] || { echo "usage: ./check-all.sh [--forth]" >&2; exit 2; }
+    export QEMU_ACCEL=${QEMU_ACCEL:-tcg}
+    tests/tinycc/one-boot-check.sh --forth --probe
+    python3 -I tests/tinycc/records-test.py
+    python3 -I tests/tinycc/disk-test.py
+    python3 boot/test.py
+    exec tests/tinycc/one-boot-check.sh --forth
+fi
+[ "$#" = 0 ] || { echo "usage: ./check-all.sh [--forth]" >&2; exit 2; }
 
 LOGDIR=${TMPDIR:-/tmp}
 PASS=0
