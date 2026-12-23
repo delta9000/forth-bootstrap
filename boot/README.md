@@ -1,9 +1,15 @@
 # One Forth from the boot sector to TinyCC
 
 The BIOS loads [512 bytes](sector.s). Those bytes know eleven Forth
-words. From there, **one dictionary** grows to include a library, an
-assembler and a C compiler. The assembler builds a kernel. When the
-kernel needs to run Forth, it calls back into that dictionary.
+words. Forth reads a library from disk and adds it to the dictionary.
+Then an assembler written in Forth uses the library to build a kernel.
+When the kernel calls back into Forth, the **same library** is still
+there. Each compiler job starts from that library and loads the C
+compiler afresh.
+
+The 512 bytes count the executable code supplied on disk. The
+BIOS, the machine running the build, the host tools and the input
+sources also enter into [what you trust](../README.md#what-you-trust).
 
 Try it on x86 Linux with Python 3, GNU binutils and QEMU with SeaBIOS.
 Run the commands from the repository root. Allow 4 GiB for the guest.
@@ -96,9 +102,11 @@ The job reads files through the same `key`, now redirected to
 `file-key`. Each compiler job reloads the C compiler. The library
 stays in memory.
 
-The exported bytes of `/seed-forth` show the dictionary at the end
-of the last job. They can still contain jumps into that job. They
-are a snapshot for inspection and depend on the rest of guest RAM.
+The kernel exports only the resident part of the dictionary as
+`/seed-forth`. The snapshot includes the saved head and can still
+contain jumps into the last job. That job's definitions live outside
+the snapshot. You can inspect the bytes, but running them requires
+the rest of the guest's memory.
 
 ## Check the boot
 
@@ -132,8 +140,8 @@ python3 boot/test.py
 Run `python3 boot/build.py` to keep `sector.bin`, `prefix.bin`,
 `twice.img` and `demo.img` in `build-out/boot/`. Only the first two
 sectors of `twice.img` carry code or text. Keep the padding for the
-BIOS reads. To supply your own
-copy of the pinned sector, use `python3 boot/build.py --sector FILE --run`.
+BIOS reads. To supply your own copy of the pinned sector, use
+`python3 boot/build.py --sector FILE --run`.
 
 ## Reach TinyCC
 
@@ -192,14 +200,19 @@ published digests. Then it runs that compiler under `qemu-i386` to
 build and run a C version of `21 twice`. Expect exit status 42.
 
 To watch the calls, run `python3 boot/trace.py` with those same
-sources. It finds `cell[]` by name on a short boot, then boots a fresh
-TinyCC disk under QEMU. It checks each job's `argc` and `argv` and
-follows the first `cell[]` call during assembly and in each of the
-15 jobs. At each stop it checks the caller, `runs`, the live code
-in `cell[]` and the sector's `+`, the operands and both stacks.
-It follows the return to verify `base + 8 * index`. Bucket zero gives
-back the base, so the trace also checks bucket one during the kaem
-build.
+sources. The debugger finds `cell[]` by name on a short boot. Then
+it boots a fresh TinyCC disk and sets a breakpoint at that address.
+
+It checks each job's argument count and argument strings. It samples
+the first call to `cell[]` during assembly and the first in each of the
+15 jobs. At those 16 calls it checks the counter `runs`, which goes
+from 0 to 15. In the kaem job it follows one extra call. Bucket zero
+returns the base unchanged, so bucket one lets us see the address
+advance by eight.
+
+For each sampled call the debugger checks the caller, the 41 bytes
+of `cell[]`, the sector's `+`, the operands and both stacks. It follows
+the return to verify `base + 8 * index` modulo 2⁶⁴.
 
 The last stop is the call to `write` from
 [`tcc-write-output`](../tinycc/tcc-compile.fth). The debugger reads

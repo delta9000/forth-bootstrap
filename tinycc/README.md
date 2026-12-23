@@ -1,11 +1,12 @@
-# tinycc/ -- from the seed to live-bootstrap's tcc
+# From Forth to TinyCC
 
-The seed compiles one C compiler: janneke's TinyCC fork
-`tcc-0.9.26-1147-gee75a10c`, with GNU Mes 0.28's C library in the same
-program, as an i386 static ELF.  It then hands over to live-bootstrap's
-`steps/tcc-0.9.26`, where that compiler stands in for `tcc-mes`, the copy
-MesCC builds, and live-bootstrap's own script runs on to the tcc it
-publishes. The default boot starts with builder-hex0's 512-byte stage 1.
+Our Forth compiler builds janneke's TinyCC fork
+`tcc-0.9.26-1147-gee75a10c` and GNU Mes 0.28's C library into one
+static i386 executable. In live-bootstrap's build, MesCC makes the
+first compiler, `tcc-mes`. We put ours in its place and follow
+live-bootstrap's commands to build the rest.
+
+The default boot starts with builder-hex0's 512-byte stage 1.
 Stage 2 and the Forth seed are hex0 text.
 
 The [direct Forth boot](../boot/README.md#reach-tinycc) runs the same
@@ -225,13 +226,15 @@ The checks around it (`./check-all.sh` steps 08 to 12):
   a given status, and programs the compiler must refuse with a given
   error code and line.
 
-## One boot on builder-hex0
+## Two ways to boot
 
 By default `tests/tinycc/one-boot-check.sh` (`./check-all.sh` step 15) goes
 from the Forth seed to live-bootstrap's tcc-0.9.26 on builder-hex0 in
 one QEMU boot. The host assembles the 512-byte stage 1.
-Everything else that runs in the guest is assembled or compiled during
-the boot. `forth/CONTRACT.md`, section 7, is the design.
+Stage 1 assembles the kernel, which in turn assembles the seed.
+With `--forth`, the first sector runs Forth directly. See
+[the boot contract](../forth/CONTRACT.md) for how both routes
+start the same jobs.
 
 Set `QEMU_ACCEL=tcg` for software emulation. This allows up to an hour
 for the guest, compared with ten minutes under KVM. For the default boot,
@@ -270,39 +273,42 @@ The default boot runs all three commands. The direct boot runs the last two.
 
 **The boot**
 
-1. The built-in `hex0` assembles the seed. The shell can give it only
-   one argument, so the disk writer joins the library and the first job
-   with a newline. The job names the C sources that `tinycc/build-tools.sh`
-   passes on the host and uses the same `tinycc/tool-compile.fth` driver.
+1. On the default boot the built-in `hex0` assembles the seed.
+   The shell can pass Forth only one argument, so the disk writer
+   joins the library and the first job with a newline. On the direct
+   boot the library is already in memory. Both run the same first
+   job. It uses the same C sources and `tinycc/tool-compile.fth`
+   driver as `tinycc/build-tools.sh` on the host.
 2. The shell starts the resulting `/x86/bin/kaem` in `/`. It reads
    `kaem.run` in strict mode by default. Now commands can have more
-   arguments. On subsequent seed runs the library reads the job named
+   arguments. On subsequent calls to Forth the library reads the job named
    by argument 2. If it returns, `boot-only` exits before the first job
    could run again.
-3. `/kaem.run` sets the architecture and variables copied from
-   `steps/env` and `seed.kaem`. It runs all fourteen remaining Forth
-   jobs before the first `cd`. builder-hex0 cannot change
-   directory back to `/`, and the Forth files name each other relative to
-   it.  The seed compiles the tools in `tinycc/build-tools.sh`'s order:
-   seven from the disk, and stock `ungz` and `untar`; `sha256sum -c` of
-   the three archives; the stock pair unpacks live-bootstrap's archive;
-   `simple-patch` from it; the patched `ungz` and `untar`, which unpack
-   the archive again; `checksum-transcriber`.  The tools then prepare the
-   first tcc's sources in `/` with `tinycc/build-first-tcc.sh`'s
-   commands, and the seed compiles `/usr/bin/tcc-mes`.
-4. live-bootstrap's text, the lines `tinycc/lb-replay.sh` runs on the
-   host, cut at the same markers: of `steps/mes-0.28/pass1.kaem` the
-   unpacking and the header install; `steps/tcc-0.9.26/pass1.kaem` from
-   "# Vars" to "# Checksums", without the two MesCC commands and the `cp`
-   and `chmod` that install their tcc-mes: the archive check, `ungz`,
-   `untar`, the two `simple-patch` lines, then tcc-mes, tcc-boot0,
-   tcc-boot1 and tcc-boot2.  builder-hex0 cannot rename a directory, and
-   tcc's `-g` records the working directory, so this build is at
-   live-bootstrap's path and unpacks both archives a second time.
-5. Ours, before "# Install": `cp` of the six library files tcc-mes made to
-   `/first`, because the later stages overwrite them, and `tcc-mes
-   -static` of `hex0-export`.  Ours, last: `hex0-export /dev/hda` with the
-   32 files below.
+3. **Build the tools.** `/kaem.run` sets variables from `steps/env`
+   and `seed.kaem`. All fourteen remaining Forth jobs run before the
+   first `cd`. Their paths are relative to `/` and the kernel cannot
+   change back to it. Forth builds seven tools and the original
+   `ungz` and `untar` from sources on disk. After `sha256sum -c`
+   checks the three archives, that pair unpacks live-bootstrap.
+   Forth builds `simple-patch` from the archive. With it we patch
+   the two unpackers, rebuild them and unpack live-bootstrap again.
+   The last tool Forth builds is `checksum-transcriber`.
+4. **Build the first TinyCC.** The tools prepare the sources in `/`
+   using the commands from [the host build](build-first-tcc.sh).
+   The last Forth job writes `/usr/bin/tcc-mes`.
+5. **Let TinyCC take over.** The [disk writer](one-boot-disk.py)
+   takes the unpacking and header installation commands from
+   `steps/mes-0.28/pass1.kaem`. It takes `# Vars` through the line
+   before `# Checksums` from `steps/tcc-0.9.26/pass1.kaem`, skipping
+   the two MesCC commands and the installation of their `tcc-mes`.
+   TinyCC's `-g` records the working directory, so we need the same
+   paths as live-bootstrap. The kernel cannot rename a directory.
+   The script unpacks Mes and TinyCC again at those paths.
+6. **Save the results.** Just before `# Install`, we save six files
+   made by `tcc-mes` in `/first`. Later stages overwrite the originals.
+   We also use `tcc-mes -static` to build `hex0-export`. After
+   `tcc-boot0`, `tcc-boot1` and `tcc-boot2` finish their work,
+   `hex0-export` writes the 32 files below to `/dev/hda`.
 
 **Checking the result.** The host checks the console for the startup
 commands, a tool build under kaem and four successful archive checks
@@ -334,11 +340,11 @@ check that `runs` holds 15.
 | `/first/crt1.o`, `crti.o`, `crtn.o`, `libtcc1.a`, `libgetopt.a` | pinned, `tinycc/first` | same |
 | `/usr/bin/hex0-export` | `498dea62…` (pinned, `tinycc/first`) | same |
 
-**What it shows.**  From builder-hex0's stage 1 and text, the route
-reaches live-bootstrap's published `tcc` without MesCC, M2-Planet or any
-binary but stage 1.  The seed on builder-hex0 compiles the bytes it
-compiles on Linux, for fifteen programs.  The built-in
-`hex0` and the host's hex0-seed assemble the seed alike.
+**What matches.** Both boots produce the same 31 build products.
+For fifteen of them, we can also compare the Forth compiler's
+output on Linux. The default boot gives us one more comparison.
+The kernel's `hex0` and the host's `hex0-seed` assemble identical
+copies of the seed.
 
 **What the host still does.** On both routes the host checks the three
 archives against `tinycc/SOURCES`, prepares `/kaem.run` with Python,

@@ -1,16 +1,36 @@
-# forth/
+# The shared Forth library
 
-`010-lib.fth` builds a Forth vocabulary on the seed's 21 machine-code
-words: stack words, logic from `nand`, comparisons, system call wrappers,
-control flow, defining words and buffers, and at its end `brk-alloc`,
-`arg`, `include` and a `key` that reads files by name.  The seed reads it
-first on every run: `seed-forth forth/010-lib.fth JOB [ARG ...]`.
+Both boots give [the library](010-lib.fth) the same 21 starting words
+and eight-byte cells. Try its first definition by hand.
 
-`020-cc-arena.fth` lays the library's primitives down again as
-machine code, compiles later definitions with them inline, and holds the
-compiler's arena and its `cc-die`.  `layers.fth` lists the compiler's
-files in load order.  `CONTRACT.md` specifies these files and the boot that runs them.
+```forth
+: cell[]  swap 8 * + ;
+```
 
-Start with `010-lib.fth`'s header comment, then read it top to
-bottom.  `test-010-lib.fth` runs in `./test.sh`;
-`tests/forth/` has the checks of the machine code.
+With the stack top on the right, `3 192` becomes `192 3` after
+`swap`, then `192 24` after `8 *`. The sum, 216, is the address of
+cell 3 in an array starting at 192. The [assembler and the compiler](../boot/README.md#follow-one-word)
+both call this word.
+
+## When does the library load?
+
+- **Linux and the default boot.** Each invocation of the
+  [854-byte seed](../seed/README.md) reads the library. On Linux
+  the command is `./seed-forth forth/010-lib.fth JOB [ARG ...]`.
+  In the default boot the library and the first job share one file.
+- **Direct Forth boot.** The [sector](../boot/sector.s) starts with
+  eleven words. Forth text supplies the rest, then the library loads
+  once from memory. Each job returns to the saved dictionary and opens
+  its input files through [`resume`](../boot/resume.fth).
+
+## When does the compiler load?
+
+The job reads [`layers.fth`](layers.fth). Its first file,
+[`020-cc-arena.fth`](020-cc-arena.fth), gives some library words
+faster implementations, supplies the compiler's allocator and defines
+`cc-die` for reporting errors. The remaining files define the
+[C compiler](../cc/README.md).
+
+[The contract](CONTRACT.md) covers both boots. On the host, `./test.sh`
+runs [the library test](test-010-lib.fth). The [Forth checks](../tests/forth/)
+also cover machine code and operations on both halves of a cell.

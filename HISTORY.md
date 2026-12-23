@@ -248,6 +248,25 @@ and `main` was reduced to the last of those routes, the i386 one boot:
   loaded over.
 
 The pins of the route did not move at any commit: the first tcc is
-`92d11438...` before and after.  The paths in the table below that name
+`92d11438...` before and after.  The paths in the [mapping above](#path-mapping-from-seed-forth) that name
 `kernel/`, `chain/`, `cc/driver/`, `forth/130-asm.fth` and
 `MANIFEST.sha256` are the experiments tag's.
+
+## Earlier size comparisons
+
+The [measurements at `591b2df`](https://github.com/delta9000/forth-bootstrap/blob/591b2df0c7bcbda0d128a7258ebce200e7e4be73/README.md)
+compared the builder-hex0 Forth route with the route through
+stage0-posix, M2-Planet, Mes and MesCC. They counted source lines
+exclusive to each route on the way to the same TinyCC.
+
+| Route at that revision | Lines read only by that route |
+|---|---:|
+| Forth | 8,264 |
+| MesCC | 42,057 |
+
+The Forth total included 6,752 lines from this project and 1,512
+from Mes libc, kaem and M2libc. Both counts excluded comments,
+blank lines and shared inputs. These figures predate the direct
+Forth boot. The [seed history](seed/README.md#what-the-kernel-assembles)
+tracks a different quantity, the bytes that builder-hex0 decodes
+into programs after the kernel.

@@ -1,24 +1,33 @@
-# The seed
+# The Forth seed for Linux and builder-hex0
 
-`000-seed.hex0` is an 854-byte Forth for i386, written as commented
-hex0.  builder-hex0's built-in `hex0` assembles it in the boot;
-`seed/build.sh` assembles it on the host into `./seed-forth`
-with stage0-posix's `hex0-seed`. The seed reads a library and a compiler
-from Forth files. That compiler builds kaem, eleven tools and the first
-TinyCC.
+[`000-seed.hex0`](000-seed.hex0) is the source for a small Forth
+interpreter. The resulting i386 ELF executable occupies 854 bytes
+and runs on Linux and in the default boot.
 
-The [direct Forth boot](../boot/README.md) shares this seed's
-64-bit cells, calling convention and library. Its sector starts a
-dictionary that stays in RAM through the TinyCC job. That path
-never loads this ELF.
+- On the Linux host, `seed/build.sh` uses stage0-posix's `hex0-seed`
+  to assemble `./seed-forth`.
+- In the default boot, builder-hex0's built-in `hex0` command
+  assembles the same source into `/seed-forth`.
 
-`SPEC.md` is its specification: the 21 words, 64-bit cells on a
-32-bit machine, how it reads its input by file name, its memory map and
-its system calls (`brk`, `open`, `read`, `write`, `exit`).
+The [direct Forth boot](../boot/README.md) starts with eleven words
+in its boot sector and keeps its dictionary in RAM through the TinyCC
+build. It never loads the ELF. Both boots use the same 64-bit cells,
+calling convention, Forth library and C compiler.
+
+The C compiler is written in Forth. The first of fifteen Forth jobs
+builds the command runner kaem from C. Kaem starts the other fourteen
+jobs. Two build early copies of `ungz` and `untar`. Eleven build the
+installed tools, including patched versions of those two. The last
+builds the first TinyCC, `tcc-mes`.
+
+The [seed specification](SPEC.md) describes the 21 built-in words
+and the memory map. It explains how the seed stores 64-bit cells on
+a 32-bit machine, reads input from a named file and uses five system
+calls (`brk`, `open`, `read`, `write`, `exit`).
 
 ## What fits in one KiB
 
-The ELF headers, dictionary and code together occupy 854 bytes.
+Here is how the size of the i386 executable changed, in bytes.
 
 | Part | `7e17fbd` | `68d4fb5` | `393b8fb` | Now |
 |---|---:|---:|---:|---:|
@@ -27,38 +36,45 @@ The ELF headers, dictionary and code together occupy 854 bytes.
 | Instructions | 840 | 753 | 683 | 667 |
 | **Total** | **1,191** | **1,020** | **950** | **854** |
 
-The latest reduction saves **96 bytes**. Of those, 80 come from
-the dictionary. The 21 built-in words are close together, so 20
-links can share the byte that holds the immediate flag. For example,
-the header of `!` starts 12 bytes after the header of `dup`. Its tag is 24.
-Shift right once to recover 12, then subtract 12 from the address
-of the tag to find `dup`.
+The change from 950 to 854 bytes saves **96 bytes**. The dictionary
+accounts for 80 of them. Each word links back to the previous word.
+For 20 of the 21 built-in words, the distance fits in the upper seven
+bits of a one-byte tag. The low bit holds the immediate flag. Each
+short link saves a four-byte pointer.
 
-A zero distance means the previous address occupies the four bytes
-just before the tag. This is how `dup` ends the chain with a null
-pointer. The colon word always uses this form, so a new definition
+For example, the header of `!` starts 12 bytes after the header of
+`dup`. The tag for `!` is 24. Shift it right one bit to recover 12,
+then subtract 12 from the tag's address to find `dup`.
+
+A distance of zero tells Forth to read a four-byte pointer just
+before the tag. The oldest word, `dup`, ends the chain with a null
+pointer. The word `:` always writes a full pointer, so a new definition
 can follow a body of any size that fits in memory. On either stack
 an address still occupies an eight-byte cell.
 
-The other 16 bytes come from the instructions. Division now uses
-one loop for all nonzero divisors, computing a bit of the quotient
-on each of 64 steps. This costs time for small divisors. In `token`,
-the address saved by `key` doubles as the first result of `token`.
+Changes to the instructions save the other 16 bytes. Division now
+uses one loop for all nonzero divisors, computing one bit of the
+quotient on each of 64 steps. This costs time for small divisors.
+When `key` reads a byte, it saves the buffer address on the stack.
+The word `token` leaves that address in place as its first result.
 
 ## What the kernel assembles
 
 At `68d4fb5`, builder-hex0 assembled two programs from hex0 text.
-It needed a 632-byte command runner to start the 1,020-byte Forth
-with several arguments. The shell itself can pass one argument, so
-the [disk writer](../tinycc/one-boot-disk.py) joins the library and
-[the first job](../tinycc/jobs/build-kaem.fth) into one file. The
-kernel starts Forth directly. Forth builds kaem from C.
+A 632-byte command runner started the 1,020-byte Forth with several
+arguments. The kernel's own shell can pass just one argument.
 
-Together the smaller Forth and the simpler startup remove 798 of the
-1,652 decoded bytes after the kernel (48.3%). The boot sector remains
-512 bytes. The second stage still decodes to 4,096 bytes and includes
-the built-in assembler. Counting both kernel stages too, the total
-falls from 6,260 to 5,462 bytes. Only the boot sector arrives
+For the default boot, the [disk writer](../tinycc/one-boot-disk.py)
+now puts the library and [the first job](../tinycc/jobs/build-kaem.fth)
+in one file, `/boot/start.fth`. That file name is the only argument
+the shell needs to pass to Forth. The kernel assembles just the seed,
+then runs it to build kaem.
+
+These changes cut the number of bytes the kernel assembles from
+1,652 to 854, a saving of 798 bytes (48.3%). The boot sector still
+occupies 512 bytes. It decodes the 4,096-byte second stage, which
+includes the built-in assembler. Counting both kernel stages, the
+total falls from 6,260 bytes to 5,462. Only the boot sector arrives
 assembled. The Forth and C sources are additional inputs.
 
 On the host, the 229-byte AMD64 `hex0-seed` assembles the boot sector
@@ -67,47 +83,50 @@ compares that copy with the executable assembled inside the guest.
 
 ## How it was written
 
-The original seed was written directly in hex0 from its specification
-(HISTORY.md). The smaller layout keeps the annotated hex0 as the sole
-source. During the edit a temporary script recalculated offsets, links
-and displacements. The build needs only hex0-seed.
-
-Because nobody should have to trust hand-written hex, it is checked by
-independent assemblers: `tests/seed/asm-check.py` takes the
-instruction written in each line's comment, assembles the comments with
-GNU as and, when installed, llvm-mc, and requires each assembler to
-produce exactly the bytes in the file. The seed's behavior is tested
-by `tests/seed/test.sh` (83 cases, and again under strace) and
-by `tests/seed/boot-check.sh` on builder-hex0.
+The original i386 seed was written directly in hex0 from its
+specification. The [project history](../HISTORY.md) describes how
+it came into use. A temporary script recalculated offsets, links
+and displacements as the seed shrank. The annotated hex0 remains
+the sole source, and `hex0-seed` can assemble it on its own.
 
 ## How to read the file
 
-A hex0 file is pairs of hex digits; `;` or `#` starts a comment that runs
-to the end of the line.  Each line with bytes holds one thing only: an ELF
-field, a field of a dictionary header, or one instruction.  The first
-comment on a line is the instruction, and it is what the assemblers check;
-a second comment is prose.  The comment block at the top of the file gives
-the memory map, the registers with a fixed role and the layout of a
-dictionary header.  Read that first; after it every routine can be read on
-its own.
+Start with the comments at the top of the file. They give the memory
+map, explain which registers have fixed roles and show the layout
+of a dictionary header. You can then read each routine on its own.
+
+Each pair of hex digits represents one byte. Either `;` or `#`
+starts a comment that runs to the end of the line. Each line of
+bytes encodes one ELF field, one dictionary header field or one
+instruction. The first comment identifies the field or spells out
+the instruction. A second comment explains the code.
+
+You can check the instructions against the bytes.
+[`asm-check.py`](../tests/seed/asm-check.py) takes the instructions
+from the comments and assembles them with GNU `as` and, if installed,
+`llvm-mc`. Each assembler must reproduce the bytes in the file.
 
 ## Checking it
 
-From the repository root:
+On x86-64 Linux with the submodules initialized, run these checks
+from the repository root.
 
     seed/build.sh
     sha256sum -c tests/pins/seed.sha256
     python3 tests/seed/asm-check.py
     tests/seed/test.sh
 
-On a kernel without IA32 support, run
-`I386_RUNNER=qemu-i386 tests/seed/test.sh`. This runs the 83 file
-cases and checks 2,490 results in each of the two modes. The system
-call trace still needs native execution.
+The last command runs 83 cases. It also checks 2,490 arithmetic
+results in each of two modes, interpreted and compiled.
+
+On a kernel without IA32 support, use
+`I386_RUNNER=qemu-i386 tests/seed/test.sh` for the last command.
+With native i386 execution, you can also run
+`tests/seed/test.sh --strace` to check the system calls in all 83 cases.
 
 To check the seed alone on builder-hex0, install `qemu-system-x86_64`
-and allow room for a 4 GiB guest. The fetcher verifies the pinned
-archive before extraction. For software emulation use
+and allow 4 GiB for the guest. These commands verify the pinned
+archive before extraction and boot the guest under software emulation.
 
     archive=$(awk '{print $2}' tinycc/builder-hex0.SOURCES)
     python3 tools/fetch-archives.py "$archive" &&
@@ -115,8 +134,8 @@ archive before extraction. For software emulation use
         QEMU_ACCEL=tcg tests/seed/boot-check.sh
 
 With KVM available, omit `QEMU_ACCEL=tcg`. The guest assembles and
-runs the seed, then prints its own image for comparison with the
-host assembly.
+runs the seed. A Forth test prints the bytes of `/seed-forth` in hex
+so the host can compare them with its own copy.
 
 An earlier seed for x86-64 (930 bytes, `seed/000-seed.hex0`) is at tag
 `experiments-2026-11-21`.

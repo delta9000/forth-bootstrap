@@ -1,8 +1,8 @@
 # cc/
 
-A C compiler written in Forth.  The seed loads it after
-`forth/010-lib.fth`, in the order `forth/layers.fth` lists:
-`forth/020-cc-arena.fth`, then the files here in numeric order.
+Each job loads the C compiler into Forth. With the library
+already in memory, [the load list](../forth/layers.fth) starts
+with `forth/020-cc-arena.fth`, then loads these files in numeric order.
 
 | file | what |
 |---|---|
@@ -22,8 +22,8 @@ A C compiler written in Forth.  The seed loads it after
 | `119-cc-runtime.fth` | `__native_syscall`, the one kernel primitive a compiled program gets |
 
 The compiler reads the C files a job names, preprocesses them, and writes
-one static i386 ELF directly: no object files, assembler or linker.  The
-drivers are in `tinycc/` (`tool-compile.fth`, `tcc-compile.fth`).
+one static i386 ELF directly. The drivers in `tinycc/` (`tool-compile.fth`
+and `tcc-compile.fth`) need no separate assembler or linker.
 
 The compiler targets the pinned sources of tcc 0.9.26, Mes libc,
 M2libc, kaem and stage0's tools. The refusal fixtures check particular
@@ -37,20 +37,19 @@ In `tests/cc/gates/die-100-float-arithmetic.c`, the dot in `1.5` reaches
 `cc-parse-postfix-field` without a struct descriptor. That produces
 error 100 before the expression `d + d` is reached.
 
-Values are 64 bits wide in the compiler and in the code it emits, so
-`long long` costs nothing extra.  A value is held in a pair of 32-bit
-registers, and the encoders in 090 are named for the pairs they work on:
-`cc-emit-mov-ebx:ecx-edx:eax` is `mov ecx, eax` and `mov ebx, edx`.
-090's header has the pairs and the naming rule.
+The compiler represents an integer result in a pair of 32-bit
+registers. A `long long` uses the same pair as an `int`. In memory
+the sizes differ. A `long long` occupies eight bytes and an `int`
+occupies four. The [instruction encoders](090-cc-emit.fth) take
+their names from the registers they use. For example,
+`cc-emit-mov-ebx:ecx-edx:eax` emits `mov ecx, eax` and `mov ebx, edx`.
 
-## Known accepts
+## Invalid C the compiler accepts
 
-The compiler's input is fixed: tcc, Mes libc, M2libc, kaem and the tools,
-all valid C and all pinned by hash.  It does not validate arbitrary C.  These thirteen programs
-are not C (gcc `-m32` rejects each), and the compiler writes a program
-for every one without a message.  No refusal is added for them: none can
-occur in the pinned sources, and each would be code to read that the
-route never runs.
+The compiler omits some checks that a general C compiler would make.
+For each of the thirteen examples below,
+GCC with `-m32` rejected the input while the Forth compiler wrote
+an executable without a diagnostic.
 
 | program | what it is |
 |---|---|
@@ -68,10 +67,9 @@ route never runs.
 | `typedef 1 T;` | `typedef` of a number |
 | `1;` | an expression statement at file scope |
 
-They were die fixtures 91, 94, 104, 105, 146, 147, 150, 151, 182, 186,
-193, 196 and 202 of the M2-Planet subset this compiler once also had
-(`tests/cc/gates/` at tag `experiments-2026-11-21`); that mode's parser
-refused them and this one never did.
+An earlier parser for the M2-Planet subset rejected these programs.
+See fixtures 91, 94, 104, 105, 146, 147, 150, 151, 182, 186, 193,
+196 and 202 in `tests/cc/gates/` at tag `experiments-2026-11-21`.
 
 ## Checks
 

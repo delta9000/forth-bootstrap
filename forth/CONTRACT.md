@@ -1,18 +1,15 @@
-# The host contract: Forth-laid machine code on the i386 seed
+# The host contract for the i386 Forth library and compiler
 
-`seed/SPEC.md` specifies the seed. This document specifies everything
-between that seed and the C compiler's output: the machine code that the
-Forth library and the compiler lay down *for the Forth system itself to
-execute*, the system calls they make, how they get memory and input,
-which files carry that code, and the boot that runs it all on
-builder-hex0.
+[The seed specification](../seed/SPEC.md) describes the 854-byte
+executable. This document starts where the shared library takes
+over. It covers the machine code Forth writes for its own use,
+the system calls it makes, memory and input, and how each boot runs
+the compiler. [Section 7](#7-the-boot) describes the default
+builder-hex0 boot and the direct Forth boot. The [sector guide](../boot/README.md)
+covers the earlier steps on the direct path.
 
-It was written before any of those files. The seed, the host files,
-kaem, the boot and the checks all exist now, and the text says what they
-do. When it was written an x86-64 seed, library and compiler stood
-beside these files, and each file here began as a counterpart of one of
-those; they are at tag `experiments-2026-11-21`, and this document
-mentions them only where they explain a choice.
+The x86-64 seed, library and compiler that informed the i386 design
+are preserved at tag `experiments-2026-11-21`.
 
 Conventions are `seed/SPEC.md`'s: MUST and FREE, 8-byte cells, a file
 with a word's name for a dependent, `B2:<line>` for builder-hex0's stage
@@ -21,8 +18,8 @@ with a word's name for a dependent, `B2:<line>` for builder-hex0's stage
 
 ## 1. Two axes: the host and the target
 
-Machine code is written in two places in this repository, for two
-different programs.
+When reading the compiler, ask which program will run each
+instruction. Two different programs use i386 machine code.
 
 - **The target**: what the C compiler emits. `cc/090-cc-emit.fth`,
   `cc/117-cc-native-program.fth` and `cc/119-cc-runtime.fth` hold the
@@ -33,12 +30,11 @@ different programs.
   goes into the dictionary through `c,` and `c{ }` and is executed
   during the compile. `tests/forth/asm-check.py` checks it.
 
-Both are i386. They are still independent: the two use different
-registers for different things (the host's top of stack is edx:eax and
-its stack pointer esi; the compiled program's value is edx:eax and its
-stack is esp), and a change to one leaves the other's bytes alone.
-
-This document is about the host axis only.
+Both use edx:eax for a value. Forth keeps its data-stack pointer in
+esi and its return-stack pointer in esp. The compiled program uses
+esp for its stack. Here we follow the host code. In the boot sections,
+the physical machine running QEMU is also called the host. Inside
+the guest, Forth still writes both kinds of code.
 
 ## 2. The machine model for host code
 
