@@ -12,6 +12,15 @@ With the stack top on the right, `3 192` becomes `192 3` after
 cell 3 in an array starting at 192. The [assembler and the compiler](../boot/README.md#follow-one-word)
 both call this word.
 
+Names are case-sensitive. The commas in `if,`, `else,` and `then,`
+are part of the names. Division with `/` is unsigned. The interpreter
+looks up words before trying numbers, so `[lit] 65` forces an unsigned
+decimal literal even if a word is named `65`.
+
+A definition can call itself by name. To call the previous `over`,
+save its execution token with `' over constant seed-over` before
+redefining it, then use `seed-over execute` inside the new word.
+
 ## When does the library load?
 
 - **Linux and the default boot.** Each invocation of the
@@ -22,6 +31,11 @@ both call this word.
   eleven words. Forth text supplies the rest, then the library loads
   once from memory. Each job returns to the saved dictionary and opens
   its input files through [`resume`](../boot/resume.fth).
+
+An included file can leave a definition for its caller to finish.
+At the [end of all input](CONTRACT.md#62-the-key-replacement), the
+library reports an unfinished definition with `missing ;` on stdout
+and exits 2. The bare seed exits 0 in that case.
 
 ## When does the compiler load?
 

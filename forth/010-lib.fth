@@ -380,6 +380,17 @@ immediate
 \ an 8-byte cell, initialized to 0: a create whose data area is one cell.
 : variable  create 0 , ;
 
+\ bytes, ( a u -- )  copy u bytes from a to HERE, advancing HERE.
+: bytes,
+  begin, dup while,
+    over c@ c,  1- swap 1+ swap
+  repeat,
+  2drop ;
+
+\ s, ( "tok" -- )  copy the next token's bytes to HERE: `create name s, text`
+\ lays down the string "text" without a terminator or a length.
+: s,  token bytes, ;
+
 \ ===== Deferred words: defer / is =====
 \ A word can only call words that already exist, but two words that call
 \ each other (a statement parser and the if-statement parser inside it)
@@ -412,12 +423,12 @@ immediate
 \ compiles a number its own way.  interpret, below, is a second REPL
 \ that also reads negative and hex numbers, and compiles a number as the
 \ 18-byte push.  The token `interpret` after its definition hands over to it; it
-\ never returns, and at end of input it runs bye (exit 0), as the seed does.
+\ never returns. At end of input it checks for an unfinished definition.
 \ The library above it is the preamble it needs; the rest of the library,
 \ and every file loaded after it, is read by interpret.
 \
 \ It dispatches as the seed's REPL (seed/SPEC.md, section 9):
-\   read a token                            -> none left: bye
+\   read a token                            -> none left: check STATE and exit
 \   find it; found, IMMEDIATE or STATE = 0  -> execute
 \   found, otherwise                        -> a call to xt at HERE (call,)
 \ and then, tried only after find has failed, so 1+ and - stay words:
@@ -494,9 +505,9 @@ variable np-base
 
 \ [lit] ( "n" -- n | )  IMMEDIATE.  The next token as an unsigned decimal
 \ number: pushed when interpreting, compiled as a literal in a definition.
-\ Any other token (-5, $41, a word's name, the end of input) is fatal, as
-\ an unknown word is.  The interpreter below reads numbers bare; [lit] is
-\ how every file loaded after this one has always spelt them.
+\ Any other token (-5, $41, dup, the end of input) is fatal, as
+\ an unknown word is.  Use [lit] to force a decimal literal even when a
+\ word has the same name. Bare numbers go through find first.
 : [lit]
   read-token 2dup 10 >digits if, nip nip state @ if, compile-literal then, exit, then,
   unknown ;
@@ -506,12 +517,20 @@ immediate
 \ find leaves the tag address in LAST_FOUND, the cell after HERE.
 : found-immediate?  latest 16 + @ c@ 1 and ;
 
+\ file-key supplies a newline between files, so a definition can continue
+\ in the including file. Only the end of the whole input requires STATE = 0.
+create missing-semicolon  s, missing bl c, char ; c, nl c,
+here missing-semicolon - constant missing-length
+: end-input
+  state @ if, 1 missing-semicolon missing-length write drop 2 die then,
+  bye ;
+
 \ interpret ( -- )  The loop.  execute stays in this word's own body: a word
 \ run from a helper that returned would find the helper's return address
 \ on top of the return stack, and an interpreted >r or r> would take it.
 : interpret
   begin,
-    read-token  dup 0= if, bye then,
+    read-token  dup 0= if, end-input then,
     2dup find
     dup if,
       nip nip
@@ -582,17 +601,6 @@ immediate
 \ allot ( n -- )  Bump HERE by n bytes (no initialization).
 \ Used after `create` to grow an array, or stand-alone for scratch buffers.
 : allot  here-addr @ + here-addr ! ;
-
-\ bytes, ( a u -- )  copy u bytes from a to HERE, advancing HERE.
-: bytes,
-  begin, dup while,
-    over c@ c,  1- swap 1+ swap
-  repeat,
-  2drop ;
-
-\ s, ( "tok" -- )  copy the next token's bytes to HERE: `create name s, text`
-\ lays down the string "text" without a terminator or a length.
-: s,  token bytes, ;
 
 \ ===== bytes-eq =====
 \ bytes-eq ( a1 a2 u -- f )  -1 if first u bytes at a1 match those at a2; 0 else.

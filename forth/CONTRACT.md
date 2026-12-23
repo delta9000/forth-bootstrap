@@ -383,28 +383,24 @@ The include stack holds 16 descriptors; a 17th is fatal in the same way.
 
 ### 6.2 The `key` replacement
 
-`key` is redirected, with `native!`, to `file-key`, a word written in
-Forth:
+The library uses `native!` to redirect `key` to `file-key` once per job,
+before `forth/020-cc-arena.fth` loads. The seed's `token` fetches every
+byte through `key`'s xt (SPEC 7.7). Since `key` never reads ahead
+(SPEC 7.2), the interpreter reads from the new file as soon as
+`include` returns.
 
-- read one byte from INPUT with `read`; if there is one, answer it;
-- at the end of a file with an empty include stack, answer 0: this is
-  the end of input, and the interpreter exits 0 as before;
-- at the end of an included file: close it, pop the previous descriptor
-  into INPUT, and answer 10, a line feed.
+`file-key` reads one byte from INPUT. At the end of an included file it
+closes the file, restores the previous descriptor to INPUT and returns
+10, a line feed. This separates the last token from the next one and
+ends any `\` comment. A definition can span that boundary. For example,
+an included file can end with `: letter 65` and its caller can resume
+with `; letter emit` to print `A`.
 
-The line feed makes the end of an included file act as whitespace and as
-the end of a line. Without it a last token with no newline after it
-would join the includer's next token, and a `\` comment on the last line
-would swallow the includer's next line.
-
-Because the seed's `token` fetches every byte through `key`'s xt (SPEC
-7.7), and its `key` neither reads ahead nor remembers the end of a file
-(SPEC 7.2), the switch is seamless: `include` returns to the
-interpreter, whose next token comes from the new file, and when that
-file ends the rest of the includer's line follows.
-
-The library redirects `key` once per job. It defines `native!` itself
-so the redirection can happen before `forth/020-cc-arena.fth` loads.
+At EOF with an empty include stack, `file-key` returns 0. Once
+`interpret` has processed the last token, even without a final newline,
+`end-input` checks STATE. If STATE is zero, the library exits 0. If
+STATE is nonzero, it writes `missing ;` followed by a newline to stdout
+and exits 2. The bare seed's outer loop exits 0 in either state (SPEC 9).
 
 Reading is one `read` per byte. At commit `712024a` a first-tcc run read 360,296 bytes of
 Forth in 360,312 calls **[measured]** (section 9): about 23 ms on
@@ -742,7 +738,7 @@ program `SEED_FORTH` names.
 | the library's own cases and the first compiler layers' | `./test.sh`, 04 | `forth/test-010-lib.fth` and the `cc/test-NNN-*.fth` files exit 0 as the seed's jobs |
 | every byte line carries its instruction as a comment, and GNU as and llvm-mc in 32-bit mode write the same bytes | `tests/forth/asm-check.py`, 05 | section 4's bytes are the instructions they claim |
 | vectors for the primitives on cells whose high halves matter; `tests/reference.py` computes 150 of the 153 expected values again in Python (not the three under control flow) | `tests/forth/high-halves-check.sh`, 05 | no primitive of 020 drops a carry, a borrow or a half |
-| `forth/test-010-lib.fth` again; `include`, the end of an included file and `brk-alloc`'s refusals | `tests/tinycc/seed-check.sh`, 09, with `tests/forth/host-words-check.sh` | the library's own words, before the compiler is involved |
+| `forth/test-010-lib.fth` again, nested includes, definitions spanning files, unfinished definitions at final EOF and `brk-alloc`'s refusals | `tests/tinycc/seed-check.sh`, 09, with `tests/forth/host-words-check.sh` | the library's own words, before the compiler is involved |
 | `./seed-forth forth/010-lib.fth tinycc/jobs/tcc-first.fth …` gives `build-out/tinycc/tcc-first` (`92d11438…`, 975,624 bytes), and `tool.fth` gives kaem, the stock `ungz` and `untar` and the eleven tools, all as pinned in `tests/pins/tinycc.sha256` | the same script (`tinycc/build-tools.sh`, `tinycc/build-first-tcc.sh`) | fifteen programs whose bytes differ if any primitive, comparison, literal, branch or call differs in a way the compiler's work reaches |
 | the same fifteen runs under `strace` | the same script, with `tests/tinycc/seed-syscall-check.py` | only `brk`, `open`, `read`, `write`, `close` and `exit`; the break never lowered and never above the cap; no `read` of descriptor 0; every opened file closed except the Forth files still being read at exit; the output opened last, after which the run only writes and closes it |
 | from the first tcc, live-bootstrap's `pass1.kaem` reaches its published `tcc` | `tests/tinycc/syscall-check.sh`, 10 | the pinned first tcc is a working compiler; this is what stands behind its pin |

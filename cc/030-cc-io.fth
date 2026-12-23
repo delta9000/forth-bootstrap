@@ -10,7 +10,7 @@
 \   C. Share identifier classifiers, cc-name-find and workspace allocation.
 \   D. Collect the input paths. The driver writes the finished output.
 \
-\ Depends on 010-lib.fth: constant, variable, create, allot, [lit], if,/then,/else,,
+\ Depends on 010-lib.fth: constant, variable, create, allot, if,/then,/else,,
 \   begin,/while,/repeat,, exit,, +, -, /, =, >, >=, 0=, 0<, +!, !, @, c!, c@,
 \   drop, dup, over, swap, >r, r@, r>, read, write, open, close, bytes-eq, cell[].
 \   020-cc-arena.fth: cc-src-pos, cc-src-line, cc-die, cc-check-cap.
@@ -94,7 +94,7 @@ variable cc-out-pos
 \ cc-emit-byte ( b -- )  Append a byte at cc-out-buf[cc-out-pos++]; die 21
 \ if the buffer is full.
 : cc-emit-byte
-  cc-out-pos @ 1+ cc-out-cap [lit] 21 cc-check-cap
+  cc-out-pos @ 1+ cc-out-cap 21 cc-check-cap
   cc-out-buf cc-out-pos @ + c!
   1 cc-out-pos +! ;
 
@@ -182,14 +182,14 @@ variable cc-nf-lens
 \ Round the request for brk-alloc to a page after checking the size.
 \ Requests are policy constants at callers; this helper never grows a buffer.
 : cc-workspace-round ( bytes code -- page-bytes )
-  >r dup [lit] 0 <= if, r@ cc-die then,
-  dup [lit] 9223372036854771712 > if, r@ cc-die then,
+  >r dup 0 <= if, r@ cc-die then,
+  dup 9223372036854771712 > if, r@ cc-die then,
   4095 + 4096 / 4096 * r> drop ;
 \ The memory comes from the break (brk-alloc, forth/010-lib.fth, which
 \ answers 0 when it cannot give it): builder-hex0 has no mmap.
 : cc-workspace-map ( bytes code -- address )
   >r r@ cc-workspace-round brk-alloc
-  dup [lit] 0 <= if, r@ cc-die then, r> drop ;
+  dup 0 <= if, r@ cc-die then, r> drop ;
 
 \ ===========================================================================
 \ D. The C source files
@@ -200,20 +200,20 @@ variable cc-nf-lens
 \ cc-input-file ( zaddr -- )  Add a NUL-terminated path to the list of C
 \ source files, at most 8; a ninth dies with 20, the code for input that
 \ does not fit.
-create cc-input-files  [lit] 64 allot             \ 8 cells
+create cc-input-files  64 allot                   \ 8 cells
 variable cc-input-count
 : cc-input-file
-  cc-input-count @ 1+ [lit] 8 [lit] 20 cc-check-cap
+  cc-input-count @ 1+ 8 20 cc-check-cap
   cc-input-count @ cc-input-files cell[] !
-  [lit] 1 cc-input-count +! ;
+  1 cc-input-count +! ;
 
 \ cc-load-file ( zaddr -- )  Append the file's bytes to cc-in-buf, directly
 \ after those already there.  Dies 20 if it cannot be opened or the buffer
 \ fills.
 : cc-load-file
-  [lit] 0 [lit] 0 open                            ( fd )  \ O_RDONLY
-  dup 0< if, [lit] 20 cc-die then,
-  dup  cc-in-buf cc-in-len @ +  cc-in-cap cc-in-len @ -  [lit] 20 cc-read-all
+  0 0 open                                        ( fd )  \ O_RDONLY
+  dup 0< if, 20 cc-die then,
+  dup  cc-in-buf cc-in-len @ +  cc-in-cap cc-in-len @ -  20 cc-read-all
   cc-in-len +!
   close drop ;
 
@@ -222,8 +222,8 @@ variable cc-input-count
 \ reports line 1.
 : cc-load-files
   cc-src-init
-  [lit] 0 cc-in-len !
-  [lit] 0
+  0 cc-in-len !
+  0
   begin, dup cc-input-count @ < while,
     dup cc-input-files cell[] @ cc-load-file
     1+

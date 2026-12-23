@@ -6,10 +6,16 @@ struct nested { char c; struct mixed m; struct chars t; short s; };
 struct arrays { char name[5]; int values[3]; long long wides[2]; char end; };
 union shared { char c; long long w; int i; char bytes[11]; };
 struct linked { struct linked *next; int value; };
+/* Promoting nodes grows the table from eight fields to nine. */
+struct group {
+  int base, a, b, c, d, e, f;
+  struct { int index; struct linked nodes[2]; };
+};
 
 struct mixed gm;
 struct nested gn;
 struct arrays ga;
+struct group group;
 
 int
 main (int argc, char **argv)
@@ -78,6 +84,11 @@ main (int argc, char **argv)
   for (walk = &first; walk; walk = walk->next)
     i = i + walk->value;
   show ("walk", i);
+  show ("group.index", (char *) &group.index - (char *) &group);
+  show ("group.nodes", (char *) group.nodes - (char *) &group);
+  group.base = 3; group.index = 4;
+  group.nodes[1].value = -7;
+  show ("promoted", (group.nodes + (group.index - group.base))->value);
   for (i = 0; i < 3; i = i + 1)
     ga.values[i] = i * 100 - 1;
   ga.wides[1] = (long long) ga.values[2] << 32;

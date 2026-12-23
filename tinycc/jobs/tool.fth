@@ -13,18 +13,18 @@
 \ tinycc/tool-compile.fth, wants tool-output and the unit's name from
 \ whoever loads it.
 include forth/layers.fth
-: tool-output  [lit] 3 arg ;
+: tool-output  3 arg ;
 
 \ tool-source ( -- zaddr )  the last argument.
 : tool-source
-  [lit] 4 begin, dup 1+ arg while, 1+ repeat, arg ;
+  4 begin, dup 1+ arg while, 1+ repeat, arg ;
 tool-source dup zlen cc-prep-source-name
 
 \ tool-inputs ( -- )  list the C the compiler reads: the system-call layer,
 \ then every SOURCE.
-create tool-shim s, tinycc/m2libc-native.c [lit] 0 c,
+create tool-shim s, tinycc/m2libc-native.c 0 c,
 : tool-inputs
   tool-shim cc-input-file
-  [lit] 4 begin, dup arg while, dup arg cc-input-file 1+ repeat, drop ;
+  4 begin, dup arg while, dup arg cc-input-file 1+ repeat, drop ;
 tool-inputs
 include tinycc/tool-compile.fth

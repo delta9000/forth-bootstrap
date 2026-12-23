@@ -13,38 +13,38 @@
 \ Token kinds and punctuation IDs
 \ ===========================================================================
 
-[lit] 0 constant tk-eof
-[lit] 1 constant tk-ident
-[lit] 2 constant tk-num
-[lit] 3 constant tk-str
-[lit] 4 constant tk-chr
-[lit] 5 constant tk-punct
-[lit] 6 constant tk-kw
+0 constant tk-eof
+1 constant tk-ident
+2 constant tk-num
+3 constant tk-str
+4 constant tk-chr
+5 constant tk-punct
+6 constant tk-kw
 
 \ Multi-char punctuation codes start at 256 to avoid clash with single-byte
 \ ASCII codes used directly for one-char punct (e.g. '(' = 40).
-[lit] 256 constant pt-eq-eq         \ ==
-[lit] 257 constant pt-bang-eq       \ !=
-[lit] 258 constant pt-le            \ <=
-[lit] 259 constant pt-ge            \ >=
-[lit] 260 constant pt-and-and       \ &&
-[lit] 261 constant pt-or-or         \ ||
-[lit] 262 constant pt-arrow         \ ->
-[lit] 263 constant pt-plus-plus     \ ++
-[lit] 264 constant pt-minus-minus   \ --
-[lit] 265 constant pt-shl           \ <<
-[lit] 266 constant pt-shr           \ >>
-[lit] 267 constant pt-plus-eq       \ +=
-[lit] 268 constant pt-minus-eq      \ -=
-[lit] 269 constant pt-star-eq       \ *=
-[lit] 270 constant pt-slash-eq      \ /=
-[lit] 271 constant pt-percent-eq    \ %=
-[lit] 272 constant pt-amp-eq        \ &=
-[lit] 273 constant pt-pipe-eq       \ |=
-[lit] 274 constant pt-caret-eq      \ ^=
-[lit] 275 constant pt-shl-eq        \ <<=
-[lit] 276 constant pt-shr-eq        \ >>=
-[lit] 277 constant pt-ellipsis      \ ...
+256 constant pt-eq-eq               \ ==
+257 constant pt-bang-eq             \ !=
+258 constant pt-le                  \ <=
+259 constant pt-ge                  \ >=
+260 constant pt-and-and             \ &&
+261 constant pt-or-or               \ ||
+262 constant pt-arrow               \ ->
+263 constant pt-plus-plus           \ ++
+264 constant pt-minus-minus         \ --
+265 constant pt-shl                 \ <<
+266 constant pt-shr                 \ >>
+267 constant pt-plus-eq             \ +=
+268 constant pt-minus-eq            \ -=
+269 constant pt-star-eq             \ *=
+270 constant pt-slash-eq            \ /=
+271 constant pt-percent-eq          \ %=
+272 constant pt-amp-eq              \ &=
+273 constant pt-pipe-eq             \ |=
+274 constant pt-caret-eq            \ ^=
+275 constant pt-shl-eq              \ <<=
+276 constant pt-shr-eq              \ >>=
+277 constant pt-ellipsis            \ ...
 
 \ ===========================================================================
 \ Keyword table + IDs
@@ -92,44 +92,44 @@ kw, float
 kw, double
 kw, inline
 kw, _Bool
-[lit] 0 c,                                      \ terminator
+0 c,                                            \ terminator
 
 \ Keyword IDs in declaration order.
-[lit]  0 constant kw-int
-[lit]  1 constant kw-char
-[lit]  2 constant kw-void
-[lit]  3 constant kw-short
-[lit]  4 constant kw-long
-[lit]  5 constant kw-unsigned
-[lit]  6 constant kw-signed
-[lit]  7 constant kw-const
-[lit]  8 constant kw-volatile
-[lit]  9 constant kw-static
-[lit] 10 constant kw-extern
-[lit] 11 constant kw-auto
-[lit] 12 constant kw-register
-[lit] 13 constant kw-restrict
-[lit] 14 constant kw-struct
-[lit] 15 constant kw-enum
-[lit] 16 constant kw-typedef
-[lit] 17 constant kw-sizeof
-[lit] 18 constant kw-if
-[lit] 19 constant kw-else
-[lit] 20 constant kw-while
-[lit] 21 constant kw-for
-[lit] 22 constant kw-do
-[lit] 23 constant kw-return
-[lit] 24 constant kw-break
-[lit] 25 constant kw-continue
-[lit] 26 constant kw-goto
-[lit] 27 constant kw-switch
-[lit] 28 constant kw-case
-[lit] 29 constant kw-default
-[lit] 30 constant kw-union
-[lit] 31 constant kw-float
-[lit] 32 constant kw-double
-[lit] 33 constant kw-inline
-[lit] 34 constant kw-bool
+ 0 constant kw-int
+ 1 constant kw-char
+ 2 constant kw-void
+ 3 constant kw-short
+ 4 constant kw-long
+ 5 constant kw-unsigned
+ 6 constant kw-signed
+ 7 constant kw-const
+ 8 constant kw-volatile
+ 9 constant kw-static
+10 constant kw-extern
+11 constant kw-auto
+12 constant kw-register
+13 constant kw-restrict
+14 constant kw-struct
+15 constant kw-enum
+16 constant kw-typedef
+17 constant kw-sizeof
+18 constant kw-if
+19 constant kw-else
+20 constant kw-while
+21 constant kw-for
+22 constant kw-do
+23 constant kw-return
+24 constant kw-break
+25 constant kw-continue
+26 constant kw-goto
+27 constant kw-switch
+28 constant kw-case
+29 constant kw-default
+30 constant kw-union
+31 constant kw-float
+32 constant kw-double
+33 constant kw-inline
+34 constant kw-bool
 
 \ ===========================================================================
 \ Helper: 2-byte peek
@@ -143,7 +143,7 @@ kw, _Bool
   dup cc-src-len @ < if,
     cc-src-buf swap + c@                        ( c1 c2 )
   else,
-    drop [lit] 0                                ( c1 0 )
+    drop 0                                      ( c1 0 )
   then, ;
 
 \ ===========================================================================
@@ -156,9 +156,9 @@ kw, _Bool
 \ stack: ( ptr id ).
 : cc-check-keyword
   kw-table                                      \ ptr
-  [lit] 0                                       \ id
+  0                                             \ id
   begin,
-    over c@ [lit] 0 >                           \ entry length non-zero?
+    over c@ 0 >                                 \ entry length non-zero?
   while,
     over c@ tok-str-len @ = if,                 \ same length?
       \ Stack here: ( ptr id ).  bytes-eq wants ( a1 a2 u ) where
@@ -203,7 +203,7 @@ kw, _Bool
 
 \ cc-skip-ws-and-comments ( -- )  Skip whitespace, // line-comments, and
 \ /* block comments.  Returns at the first non-whitespace, non-comment byte.
-: cc-cspace? dup space? over [lit] 11 = or swap [lit] 12 = or ;
+: cc-cspace? dup space? over 11 = or swap 12 = or ;
 
 : cc-skip-ws-and-comments
   begin,
@@ -238,18 +238,18 @@ kw, _Bool
     drop true
   else,
     dup alpha-lower? if,
-      [char] a - [lit] 6 / 0=                     \ 'a'..'f' -> 0..5 -> /6=0
+      [char] a - 6 / 0=                           \ 'a'..'f' -> 0..5 -> /6=0
     else,
       dup alpha-upper? if,
-        [char] A - [lit] 6 / 0=                   \ 'A'..'F'
+        [char] A - 6 / 0=                         \ 'A'..'F'
       else,
-        drop [lit] 0
+        drop 0
       then,
     then,
   then, ;
 
 \ cc-octal-digit? ( c -- f )  True for '0'..'7'.
-: cc-octal-digit?  [char] 0 - [lit] 8 / 0= ;
+: cc-octal-digit?  [char] 0 - 8 / 0= ;
 
 \ cc-hex-digit-val ( c -- v )  Convert hex digit char to 0..15.
 : cc-hex-digit-val
@@ -257,20 +257,20 @@ kw, _Bool
     [char] 0 -
   else,
     dup alpha-lower? if,
-      [char] a - [lit] 10 +                       \ 'a' -> 10
+      [char] a - 10 +                             \ 'a' -> 10
     else,
-      [char] A - [lit] 10 +                       \ 'A' -> 10
+      [char] A - 10 +                             \ 'A' -> 10
     then,
   then, ;
 
 \ cc-lex-number-dec ( -- )  Read decimal digits into tok-num.
 : cc-lex-number-dec
-  [lit] 0
+  0
   begin,
     cc-eof? 0=
     cc-peek-char digit? and
   while,
-    [lit] 10 *
+    10 *
     cc-peek-char [char] 0 - +
     cc-next-char drop
   repeat,
@@ -279,12 +279,12 @@ kw, _Bool
 
 \ cc-lex-number-hex ( -- )  '0x' already consumed; read hex digits into tok-num.
 : cc-lex-number-hex
-  [lit] 0
+  0
   begin,
     cc-eof? 0=
     cc-peek-char cc-hex-digit? and
   while,
-    [lit] 16 *
+    16 *
     cc-peek-char cc-hex-digit-val +
     cc-next-char drop
   repeat,
@@ -294,12 +294,12 @@ kw, _Bool
 \ cc-lex-number-oct ( -- )  A leading '0' already consumed; read octal
 \ digits into tok-num (C's 010 is eight).
 : cc-lex-number-oct
-  [lit] 0
+  0
   begin,
     cc-eof? 0=
     cc-peek-char cc-octal-digit? and
   while,
-    [lit] 8 *
+    8 *
     cc-peek-char [char] 0 - +
     cc-next-char drop
   repeat,
@@ -346,7 +346,7 @@ kw, _Bool
 \ already expanded (040-cc-prep.fth), so an identifier is just a name.
 : cc-lex-ident-or-kw
   cc-src-buf cc-src-pos @ +                     \ start address
-  [lit] 0                                       ( start len )
+  0                                             ( start len )
   begin,
     cc-eof? 0=
     cc-peek-char ident-cont? and
@@ -364,7 +364,7 @@ kw, _Bool
 : cc-lex-string
   cc-next-char drop                             \ consume opening "
   cc-src-buf cc-src-pos @ +                     \ start address
-  [lit] 0                                       ( start len )
+  0                                             ( start len )
   begin,
     cc-eof? 0=
     cc-peek-char [char] " <> and
@@ -398,34 +398,34 @@ variable cc-esc-n
 : cc-decode-escape
   dup cc-esc-a !  c@
   dup [char] x = if,
-    drop  [lit] 0 cc-esc-v !  [lit] 1 cc-esc-n !
+    drop  0 cc-esc-v !  1 cc-esc-n !
     begin,
       cc-esc-a @ cc-esc-n @ + c@  dup cc-hex-digit?
     while,
-      cc-hex-digit-val  cc-esc-v @ [lit] 16 * +  cc-esc-v !
-      [lit] 1 cc-esc-n +!
+      cc-hex-digit-val  cc-esc-v @ 16 * +  cc-esc-v !
+      1 cc-esc-n +!
     repeat,
-    drop  cc-esc-v @ [lit] 255 and  cc-esc-n @ exit,
+    drop  cc-esc-v @ 255 and  cc-esc-n @ exit,
   then,
   dup cc-octal-digit? if,
-    drop  [lit] 0 cc-esc-v !  [lit] 0 cc-esc-n !
+    drop  0 cc-esc-v !  0 cc-esc-n !
     begin,
       cc-esc-a @ cc-esc-n @ + c@
-      dup cc-octal-digit?  cc-esc-n @ [lit] 3 < and
+      dup cc-octal-digit?  cc-esc-n @ 3 < and
     while,
-      [char] 0 -  cc-esc-v @ [lit] 8 * +  cc-esc-v !
-      [lit] 1 cc-esc-n +!
+      [char] 0 -  cc-esc-v @ 8 * +  cc-esc-v !
+      1 cc-esc-n +!
     repeat,
-    drop  cc-esc-v @ [lit] 255 and  cc-esc-n @ exit,
+    drop  cc-esc-v @ 255 and  cc-esc-n @ exit,
   then,
-  dup [char] n = if, drop nl       [lit] 1 exit, then,
-  dup [char] t = if, drop tab      [lit] 1 exit, then,
-  dup [char] r = if, drop [lit] 13 [lit] 1 exit, then,
-  dup [char] a = if, drop [lit]  7 [lit] 1 exit, then,
-  dup [char] b = if, drop [lit]  8 [lit] 1 exit, then,
-  dup [char] f = if, drop [lit] 12 [lit] 1 exit, then,
-  dup [char] v = if, drop [lit] 11 [lit] 1 exit, then,
-  [lit] 1 ;
+  dup [char] n = if, drop nl       1 exit, then,
+  dup [char] t = if, drop tab      1 exit, then,
+  dup [char] r = if, drop 13 1 exit, then,
+  dup [char] a = if, drop  7 1 exit, then,
+  dup [char] b = if, drop  8 1 exit, then,
+  dup [char] f = if, drop 12 1 exit, then,
+  dup [char] v = if, drop 11 1 exit, then,
+  1 ;
 
 \ cc-lex-char ( -- )  Read 'c' or '\c'.  Stores the byte value in tok-num.
 : cc-lex-char
@@ -649,7 +649,7 @@ variable cc-esc-n
 \ cc-next-token-keep ( -- )  Advance to the next token unless one is pending.
 : cc-next-token-keep
   cc-tok-pending @ if,
-    [lit] 0 cc-tok-pending !
+    0 cc-tok-pending !
   else,
     cc-next-token
   then, ;
@@ -668,7 +668,7 @@ variable cc-esc-n
 : cc-lex-copy
   cc-lex-state-size
   begin, dup while,
-    [lit] 8 -                                   ( src dst off )
+    8 -                                         ( src dst off )
     >r  over r@ + @  over r@ + !  r>
   repeat,
   drop 2drop ;

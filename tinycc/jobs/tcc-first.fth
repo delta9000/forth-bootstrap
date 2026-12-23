@@ -12,9 +12,9 @@
 \ (tinycc/build-first-tcc.sh) and the boot
 \ (tinycc/one-boot-disk.py) run this job with their own paths.
 include forth/layers.fth
-: tcc-output  [lit] 3 arg ;
-[lit] 4 arg dup zlen cc-prep-source-name
-[lit] 5 arg dup zlen cc-prep-add-include
-[lit] 6 arg dup zlen cc-prep-add-include
-[lit] 4 arg cc-input-file
+: tcc-output  3 arg ;
+4 arg dup zlen cc-prep-source-name
+5 arg dup zlen cc-prep-add-include
+6 arg dup zlen cc-prep-add-include
+4 arg cc-input-file
 include tinycc/tcc-compile.fth

@@ -12,54 +12,54 @@
 \ field record's pointee slot (below).  The caller resolves it before any
 \ size-of/field-offset query.
 \
-\ Depends on 010-lib.fth: constant, variable, [lit], if,/then,/else,, exit,,
+\ Depends on 010-lib.fth: constant, variable, if,/then,/else,, exit,,
 \   begin,/while,/repeat,, +, -, *, /, =, dup, swap, drop, and, or, >, 1+,
 \   @, !, c!, over; 020-cc-arena.fth: cc-check-cap, cc-alloc.
 
-[lit] 0 constant ty-void
-[lit] 1 constant ty-char
-[lit] 2 constant ty-int
-[lit] 3 constant ty-struct
-[lit] 4 constant ty-func
-[lit] 5 constant ty-short
-[lit] 6 constant ty-long
-[lit] 7 constant ty-float
-[lit] 8 constant ty-double
-[lit] 9 constant ty-uchar
-[lit] 10 constant ty-ushort
-[lit] 11 constant ty-uint
-[lit] 12 constant ty-ulong
-[lit] 13 constant ty-ldouble
-[lit] 14 constant ty-array
+0 constant ty-void
+1 constant ty-char
+2 constant ty-int
+3 constant ty-struct
+4 constant ty-func
+5 constant ty-short
+6 constant ty-long
+7 constant ty-float
+8 constant ty-double
+9 constant ty-uchar
+10 constant ty-ushort
+11 constant ty-uint
+12 constant ty-ulong
+13 constant ty-ldouble
+14 constant ty-array
 \ The long long kinds rank above long.
-[lit] 15 constant ty-llong
-[lit] 16 constant ty-ullong
+15 constant ty-llong
+16 constant ty-ullong
 \ C99 _Bool: one byte holding 0 or 1, an unsigned type of lowest rank.
 \ Conversion to it tests for nonzero; storage and loads are a byte's.
-[lit] 17 constant ty-bool
+17 constant ty-bool
 
 \ Array nodes carry element type/descriptor, dimensions, size and alignment.
 \ The last cell is the elements' qualifier set (110's cc-qualifier-bit:
 \ const 1, volatile 2, restrict 4), 0 when unqualified: a pointer to the
 \ node then points to qualified elements, as a pointer to const T would.
 : cc-ad-type @ ;
-: cc-ad-desc [lit] 8 + @ ;
-: cc-ad-count [lit] 16 + @ ;
-: cc-ad-inner [lit] 24 + @ ;
-: cc-ad-size [lit] 32 + @ ;
-: cc-ad-align [lit] 40 + @ ;
+: cc-ad-desc 8 + @ ;
+: cc-ad-count 16 + @ ;
+: cc-ad-inner 24 + @ ;
+: cc-ad-size 32 + @ ;
+: cc-ad-align 40 + @ ;
 
 \ ty-make ( base ptrdepth -- ty )  Pack base and ptr-depth into one word.
 : ty-make
-  swap [lit] 65536 *  swap +  ;               \ (base << 16) | ptr-depth
+  swap 65536 *  swap +  ;                     \ (base << 16) | ptr-depth
 
 \ ty-base ( ty -- base )  Extract the base kind (bits 16..31).
 : ty-base
-  [lit] 65536 /  [lit] 65535 and ;            \ shift right 16, mask low 16
+  65536 /  65535 and ;                        \ shift right 16, mask low 16
 
 \ ty-ptr ( ty -- depth )  Extract pointer depth (bits 0..7).
 : ty-ptr
-  [lit] 255 and ;
+  255 and ;
 
 \ ty-size ( ty -- bytes )  Scalar/pointer storage size, not aggregate size.
 \ The caller resolves struct descriptors before asking their size/alignment.
@@ -68,20 +68,20 @@
 \ there is no floating-point arithmetic.  Every other size, struct layout,
 \ sizeof and pointer step in the compiler comes from here and ty-align.
 : ty-size
-  dup ty-ptr if, drop [lit] 4 exit, then,
+  dup ty-ptr if, drop 4 exit, then,
   ty-base
-  dup ty-void = if, drop [lit] 0 exit, then,
-  dup ty-char = over ty-uchar = or over ty-bool = or if, drop [lit] 1 exit, then,
-  dup ty-short = over ty-ushort = or if, drop [lit] 2 exit, then,
+  dup ty-void = if, drop 0 exit, then,
+  dup ty-char = over ty-uchar = or over ty-bool = or if, drop 1 exit, then,
+  dup ty-short = over ty-ushort = or if, drop 2 exit, then,
   dup ty-int = over ty-uint = or over ty-long = or over ty-ulong = or if,
-    drop [lit] 4 exit,
+    drop 4 exit,
   then,
-  drop [lit] 8 ;
+  drop 8 ;
 
 \ ty-unsigned? ( ty -- flag )  Pointers compare as unsigned addresses.
 \ Plain char is signed.
 : ty-unsigned?
-  dup ty-ptr [lit] 0 > if, drop true exit, then,
+  dup ty-ptr 0 > if, drop true exit, then,
   ty-base
   dup ty-uchar = over ty-ushort = or
   over ty-uint = or over ty-ulong = or over ty-ullong = or
@@ -89,7 +89,7 @@
 
 \ ty-long-long? ( ty -- flag )  Scalar long long, signed or unsigned.
 : ty-long-long?
-  dup ty-ptr if, drop [lit] 0 exit, then,
+  dup ty-ptr if, drop 0 exit, then,
   ty-base dup ty-llong = swap ty-ullong = or ;
 
 \ ty-align ( ty -- bytes )  The i386 System V alignment inside a struct:
@@ -98,8 +98,8 @@
 \ type word's fallback.
 : ty-align
   ty-size
-  dup 0= if, drop [lit] 1 then,
-  dup [lit] 4 > if, drop [lit] 4 then, ;
+  dup 0= if, drop 1 then,
+  dup 4 > if, drop 4 then, ;
 
 \ cc-integer-suffix ( addr len -- flag )  The one integer-suffix parser,
 \ shared by literal typing below and the constant evaluator (100).  The
@@ -119,14 +119,14 @@ variable cc-literal-long
 : cc-integer-suffix-l ( addr len -- addr' len' )
   dup 0= if, exit, then,
   over c@ dup [char] l = swap [char] L = or 0= if, exit, then,
-  [lit] 1 cc-literal-long !
+  1 cc-literal-long !
   over c@ >r swap 1+ swap 1-                      ( addr' len' ; R: letter )
   dup if,
-    over c@ r@ = if, [lit] 2 cc-literal-long ! swap 1+ swap 1- then,
+    over c@ r@ = if, 2 cc-literal-long ! swap 1+ swap 1- then,
   then,
   r> drop ;
 : cc-integer-suffix ( addr len -- flag )
-  [lit] 0 cc-literal-unsigned ! [lit] 0 cc-literal-long !
+  0 cc-literal-unsigned ! 0 cc-literal-long !
   cc-integer-suffix-u cc-integer-suffix-l cc-integer-suffix-u
   nip 0= ;
 
@@ -149,7 +149,7 @@ variable cc-literal-long
 \ code for an unsupported constant form, in every expression context.
 : cc-integer-literal-check
   tok-str-addr @ tok-str-len @ cc-integer-suffix-start
-  cc-integer-suffix 0= if, [lit] 240 cc-die then, ;
+  cc-integer-suffix 0= if, 240 cc-die then, ;
 
 \ cc-integer-literal-type ( -- ty )  Type of the current tk-num token under
 \ ILP32 (C99 6.4.4.1).  The original spelling (050) distinguishes decimal
@@ -165,22 +165,22 @@ variable cc-literal-long
 \ bit-63-set constants stay correct.
 : cc-integer-literal-type
   cc-integer-literal-check
-  tok-num @ 2^63 / if, ty-ullong [lit] 0 ty-make exit, then,
-  cc-literal-long @ [lit] 1 > tok-num @ [lit] 4294967296 / or if,
+  tok-num @ 2^63 / if, ty-ullong 0 ty-make exit, then,
+  cc-literal-long @ 1 > tok-num @ 4294967296 / or if,
     cc-literal-unsigned @ if, ty-ullong else, ty-llong then,
-    [lit] 0 ty-make exit,
+    0 ty-make exit,
   then,
   cc-literal-unsigned @ 0= if,
-    tok-num @ [lit] 2147483648 / 0= if,
+    tok-num @ 2147483648 / 0= if,
       cc-literal-long @ if, ty-long else, ty-int then,
-      [lit] 0 ty-make exit,
+      0 ty-make exit,
     then,
     tok-str-addr @ c@ [char] 0 <> if,
-      ty-llong [lit] 0 ty-make exit,
+      ty-llong 0 ty-make exit,
     then,
   then,
   cc-literal-long @ if, ty-ulong else, ty-uint then,
-  [lit] 0 ty-make ;
+  0 ty-make ;
 
 \ ===========================================================================
 \ Struct descriptor accessors.
@@ -214,12 +214,12 @@ variable cc-literal-long
 \ is policy, not storage: 1023 members is C99's translation limit for one
 \ struct or union (5.2.4.1).
 
-[lit] 1023 constant cc-sd-field-cap
-[lit] 56 constant cc-sd-header-bytes
-[lit] 8 constant cc-sd-initial-fields
+1023 constant cc-sd-field-cap
+56 constant cc-sd-header-bytes
+8 constant cc-sd-initial-fields
 
 : cc-sd-record-bytes
-  [lit] 48 ;
+  48 ;
 
 \ cc-zalloc ( bytes -- addr )  Arena storage cleared to zero, so cells a
 \ target adds read as 0 even where the arena reuses mapped memory.
@@ -227,7 +227,7 @@ variable cc-literal-long
   dup cc-alloc                                   ( bytes addr )
   dup >r swap over +                             ( start end ; R: addr )
   begin, over over < while,
-    swap [lit] 0 over c! 1+ swap
+    swap 0 over c! 1+ swap
   repeat,
   drop drop r> ;
 
@@ -235,15 +235,15 @@ variable cc-literal-long
 : cc-sd-alloc  cc-sd-header-bytes cc-zalloc ;
 
 : cc-sd-total-size      @ ;                            \ ( desc -- size )
-: cc-sd-field-count     [lit] 8 + @ ;                  \ ( desc -- n )
-: cc-sd-align           [lit] 16 + @ ;                 \ ( desc -- align )
-: cc-sd-union?          [lit] 24 + @ ;                 \ ( desc -- flag )
+: cc-sd-field-count     8 + @ ;                        \ ( desc -- n )
+: cc-sd-align           16 + @ ;                       \ ( desc -- align )
+: cc-sd-union?          24 + @ ;                       \ ( desc -- flag )
 : cc-sd-set-total-size  ! ;                            \ ( v desc -- )
-: cc-sd-set-field-count [lit] 8 + ! ;                  \ ( v desc -- )
-: cc-sd-set-align       [lit] 16 + ! ;                 \ ( v desc -- )
-: cc-sd-set-union       [lit] 24 + ! ;                 \ ( v desc -- )
-: cc-sd-table           [lit] 40 + @ ;                 \ ( desc -- addr )
-: cc-sd-table-cap       [lit] 48 + @ ;                 \ ( desc -- n )
+: cc-sd-set-field-count 8 + ! ;                        \ ( v desc -- )
+: cc-sd-set-align       16 + ! ;                       \ ( v desc -- )
+: cc-sd-set-union       24 + ! ;                       \ ( v desc -- )
+: cc-sd-table           40 + @ ;                       \ ( desc -- addr )
+: cc-sd-table-cap       48 + @ ;                       \ ( desc -- n )
 
 \ cc-sd-grow ( desc need -- )  Replace the table with a zeroed one holding
 \ at least need records (double, at least 8, at most the field cap) and
@@ -256,9 +256,9 @@ defer cc-sd-table-moved                           \ 115: cc-nqualified-move
 variable cc-sd-grow-desc
 : cc-sd-grow
   swap cc-sd-grow-desc !                         ( need )
-  cc-sd-grow-desc @ cc-sd-table-cap [lit] 2 *    ( need cap )
+  cc-sd-grow-desc @ cc-sd-table-cap 2 *          ( need cap )
   dup cc-sd-initial-fields < if, drop cc-sd-initial-fields then,
-  begin, over over > while, [lit] 2 * repeat,
+  begin, over over > while, 2 * repeat,
   nip dup cc-sd-field-cap > if, drop cc-sd-field-cap then,
   dup cc-sd-record-bytes * cc-zalloc             ( cap new )
   cc-sd-grow-desc @ cc-sd-table over             ( cap new old new )
@@ -268,32 +268,32 @@ variable cc-sd-grow-desc
   repeat, drop 2drop                             ( cap new )
   cc-sd-grow-desc @ cc-sd-table over
   cc-sd-grow-desc @ cc-sd-table-cap cc-sd-record-bytes * cc-sd-table-moved
-  cc-sd-grow-desc @ [lit] 40 + !
-  cc-sd-grow-desc @ [lit] 48 + ! ;
+  cc-sd-grow-desc @ 40 + !
+  cc-sd-grow-desc @ 48 + ! ;
 
 \ cc-sd-field-rec ( desc i -- rec-addr )  Error 50 if record i would exceed
 \ the target's member cap; grow the table when i is past its capacity.
 : cc-sd-field-rec
-  dup 1+ cc-sd-field-cap [lit] 50 cc-check-cap
+  dup 1+ cc-sd-field-cap 50 cc-check-cap
   over cc-sd-table-cap over > 0= if, over over 1+ cc-sd-grow then,
   cc-sd-record-bytes * swap cc-sd-table + ;
 
 \ Field-record accessors / mutators.  Each takes rec-addr on TOS.
 : cc-sf-name-addr       @ ;                            \ ( rec -- a )
-: cc-sf-name-len        [lit]  8 + @ ;                 \ ( rec -- u )
-: cc-sf-type            [lit] 16 + @ ;                 \ ( rec -- ty )
-: cc-sf-offset          [lit] 24 + @ ;                 \ ( rec -- off )
-: cc-sf-desc            [lit] 32 + @ ;                 \ ( rec -- desc )
-: cc-sf-array-len       [lit] 40 + @ ;                 \ ( rec -- n )
+: cc-sf-name-len         8 + @ ;                       \ ( rec -- u )
+: cc-sf-type            16 + @ ;                       \ ( rec -- ty )
+: cc-sf-offset          24 + @ ;                       \ ( rec -- off )
+: cc-sf-desc            32 + @ ;                       \ ( rec -- desc )
+: cc-sf-array-len       40 + @ ;                       \ ( rec -- n )
 
 : cc-sf-set-name-addr   ! ;                            \ ( a rec -- )
-: cc-sf-set-name-len    [lit]  8 + ! ;                 \ ( u rec -- )
-: cc-sf-set-type        [lit] 16 + ! ;                 \ ( ty rec -- )
-: cc-sf-set-offset      [lit] 24 + ! ;                 \ ( off rec -- )
-: cc-sf-set-desc        [lit] 32 + ! ;                 \ ( desc rec -- )
-: cc-sf-set-array-len   [lit] 40 + ! ;                 \ ( n rec -- )
+: cc-sf-set-name-len     8 + ! ;                       \ ( u rec -- )
+: cc-sf-set-type        16 + ! ;                       \ ( ty rec -- )
+: cc-sf-set-offset      24 + ! ;                       \ ( off rec -- )
+: cc-sf-set-desc        32 + ! ;                       \ ( desc rec -- )
+: cc-sf-set-array-len   40 + ! ;                       \ ( n rec -- )
 
 \ A member that is an array of arrays is refused (213): a record has no
 \ cell for the inner length.
 : cc-sf-set-array-inner ( n rec -- )
-  drop if, [lit] 213 cc-die then, ;
+  drop if, 213 cc-die then, ;

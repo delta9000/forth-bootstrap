@@ -39,11 +39,11 @@
 \ Where output bytes go: one 4-cell block, so a sink can be parked and
 \ restored by copying the block.
 
-create cc-pp-sink  [lit] 32 allot
+create cc-pp-sink  32 allot
 cc-pp-sink             constant cc-pp-out          \ buffer address
-cc-pp-sink [lit]  8 +  constant cc-pp-out-pos      \ bytes written so far
-cc-pp-sink [lit] 16 +  constant cc-pp-out-cap      \ buffer size
-cc-pp-sink [lit] 24 +  constant cc-pp-out-code     \ die code when it fills
+cc-pp-sink  8 +  constant cc-pp-out-pos            \ bytes written so far
+cc-pp-sink 16 +  constant cc-pp-out-cap            \ buffer size
+cc-pp-sink 24 +  constant cc-pp-out-code           \ die code when it fills
 
 \ The flags that mark tokens unavailable for expansion are kept outside
 \ the C text, one shadow byte per text byte; cc-pp-out-flags is the shadow
@@ -58,10 +58,10 @@ variable cc-pp-out-flags
 \ owns cc-pp-temp-cap bytes; once finished it keeps only its text.  Each
 \ macro call gives back everything it took when it is done.
 
-[lit] 2097152 constant cc-pp-scratch-cap          \ 2 MiB
+2097152 constant cc-pp-scratch-cap                \ 2 MiB
 create cc-pp-scratch  cc-pp-scratch-cap allot
 variable cc-pp-scratch-top                        \ first free byte
-[lit] 65536 constant cc-pp-temp-cap               \ one temp buffer's room
+65536 constant cc-pp-temp-cap                     \ one temp buffer's room
 
 \ A copied identifier that encountered a disabled macro remains unavailable
 \ during every later argument/replacement rescan. One shadow byte per text
@@ -70,13 +70,13 @@ variable cc-pp-scratch-top                        \ first free byte
 \ includes and stored replacement bodies have no such flags.
 variable cc-pp-flags-base
 : cc-pp-flag-address ( address -- shadow-address-or-zero )
-  cc-pp-flags-base @ 0= if, drop [lit] 0 exit, then,
+  cc-pp-flags-base @ 0= if, drop 0 exit, then,
   dup cc-pp-scratch >= over cc-pp-scratch cc-pp-scratch-cap + < and if,
     cc-pp-scratch - cc-pp-flags-base @ + exit,
   then,
   dup cc-src-buf >= over cc-src-buf cc-src-cap + < and if,
     cc-src-buf - cc-pp-flags-base @ cc-pp-scratch-cap + + exit,
-  then, drop [lit] 0 ;
+  then, drop 0 ;
 : cc-pp-unavailable? ( address -- flag )
   cc-pp-flag-address dup if, c@ then, ;
 \ cc-pp-select-flags ( -- )  Point cc-pp-out-flags at the shadow of the
@@ -93,10 +93,10 @@ variable cc-pp-flags-base
 \ pass reports the line of the output it had reached.
 : cc-prep-emit-byte
   cc-pp-out-pos @ 1+ cc-pp-out-cap @ cc-pp-out-code @ cc-check-cap
-  cc-pp-out-flags @ if, [lit] 0 cc-pp-out-flags @ cc-pp-out-pos @ + c! then,
+  cc-pp-out-flags @ if, 0 cc-pp-out-flags @ cc-pp-out-pos @ + c! then,
   dup cc-pp-out @ cc-pp-out-pos @ + c!
-  [lit] 1 cc-pp-out-pos +!
-  nl = if, [lit] 1 cc-src-line +! then, ;
+  1 cc-pp-out-pos +!
+  nl = if, 1 cc-src-line +! then, ;
 
 \ cc-pp-copy-marked-byte ( address -- )  Append the byte at address, and
 \ carry its unavailable flag over to the sink's shadow byte.
@@ -116,9 +116,9 @@ variable cc-pp-flags-base
 
 \ cc-pp-copy4 ( src dst -- )  Copy one 4-cell block (a sink).
 : cc-pp-copy4
-  [lit] 32
+  32
   begin, dup while,
-    [lit] 8 -                                    ( src dst off )
+    8 -                                          ( src dst off )
     >r  over r@ + @  over r@ + !  r>
   repeat,
   drop 2drop ;
@@ -128,30 +128,30 @@ variable cc-pp-flags-base
 \ buffer, and each temp buffer takes cc-pp-temp-cap bytes of the scratch
 \ area above, so the scratch runs out (code 43) before this stack could:
 \ it has room for as many temp buffers as the scratch holds, plus two.
-[lit] 34 constant cc-pp-sinks-cap
-create cc-pp-sinks  cc-pp-sinks-cap [lit] 32 * allot
+34 constant cc-pp-sinks-cap
+create cc-pp-sinks  cc-pp-sinks-cap 32 * allot
 variable cc-pp-sink-depth
 
 \ cc-pp-sink-push ( addr pos cap code -- )  Park the current sink and make
 \ a new one.
 : cc-pp-sink-push
-  cc-pp-sink  cc-pp-sink-depth @ [lit] 32 * cc-pp-sinks +  cc-pp-copy4
-  [lit] 1 cc-pp-sink-depth +!
+  cc-pp-sink  cc-pp-sink-depth @ 32 * cc-pp-sinks +  cc-pp-copy4
+  1 cc-pp-sink-depth +!
   cc-pp-out-code ! cc-pp-out-cap ! cc-pp-out-pos ! cc-pp-out !
   cc-pp-select-flags ;
 
 \ cc-pp-sink-pop ( -- )  Resume writing to the most recently parked sink.
 : cc-pp-sink-pop
-  [lit] 1 cc-pp-sink-depth -!
-  cc-pp-sink-depth @ [lit] 32 * cc-pp-sinks +  cc-pp-sink  cc-pp-copy4
+  1 cc-pp-sink-depth -!
+  cc-pp-sink-depth @ 32 * cc-pp-sinks +  cc-pp-sink  cc-pp-copy4
   cc-pp-select-flags ;
 
 \ cc-pp-flags-init ( -- )  Get the shadow bytes, once: one for each byte
 \ of the scratch area, then one for each byte of the source buffer.
 : cc-pp-flags-init
-  [lit] 0 cc-pp-out-flags !
+  0 cc-pp-out-flags !
   cc-pp-flags-base @ 0= if,
-    cc-pp-scratch-cap cc-src-cap + [lit] 43 cc-workspace-map
+    cc-pp-scratch-cap cc-src-cap + 43 cc-workspace-map
     cc-pp-flags-base !
   then,
   cc-pp-select-flags ;
@@ -160,7 +160,7 @@ variable cc-pp-sink-depth
 \ or leaking metadata into its spelling. Ordinary paste operands are intact.
 : cc-pp-paste-bytes ( address count -- )
   2dup begin, dup while,
-    over cc-pp-unavailable? if, [lit] 47 cc-die then,
+    over cc-pp-unavailable? if, 47 cc-die then,
     swap 1+ swap 1-
   repeat, 2drop cc-pp-emit-bytes ;
 
@@ -168,13 +168,13 @@ variable cc-pp-sink-depth
 \ there (macro calls nested some 32 deep inside each other's arguments).
 : cc-pp-scratch-alloc
   cc-pp-scratch-top @ swap over +                  ( a new-top )
-  dup cc-pp-scratch - cc-pp-scratch-cap [lit] 43 cc-check-cap
+  dup cc-pp-scratch - cc-pp-scratch-cap 43 cc-check-cap
   cc-pp-scratch-top ! ;
 
 \ cc-pp-temp-begin ( -- )  Park the sink; write to a new temp buffer.  A
 \ temp buffer that fills dies with 37.
 : cc-pp-temp-begin
-  cc-pp-temp-cap cc-pp-scratch-alloc  [lit] 0  cc-pp-temp-cap  [lit] 37
+  cc-pp-temp-cap cc-pp-scratch-alloc  0  cc-pp-temp-cap  37
   cc-pp-sink-push ;
 
 \ cc-pp-temp-end ( -- a u )  Finish the temp buffer: answer its text, give
@@ -202,26 +202,26 @@ variable cc-pp-sink-depth
 \                         expanded again, so no expansion loops.
 
 
-[lit] 4096 constant cc-macro-cap
-create cc-macro-name-addr cc-macro-cap [lit] 8 * allot
-create cc-macro-name-len cc-macro-cap [lit] 8 * allot
-create cc-macro-body-addr cc-macro-cap [lit] 8 * allot
-create cc-macro-body-len cc-macro-cap [lit] 8 * allot
-create cc-macro-params cc-macro-cap [lit] 8 * allot
-create cc-macro-busy cc-macro-cap [lit] 8 * allot
+4096 constant cc-macro-cap
+create cc-macro-name-addr cc-macro-cap 8 * allot
+create cc-macro-name-len cc-macro-cap 8 * allot
+create cc-macro-body-addr cc-macro-cap 8 * allot
+create cc-macro-body-len cc-macro-cap 8 * allot
+create cc-macro-params cc-macro-cap 8 * allot
+create cc-macro-busy cc-macro-cap 8 * allot
 variable cc-macro-count
 
-[lit] 262144 constant cc-macro-pool-cap           \ 256 KiB
+262144 constant cc-macro-pool-cap                 \ 256 KiB
 create cc-macro-pool  cc-macro-pool-cap allot
 variable cc-macro-pool-pos
 
-[lit] 4608 constant cc-macro-direct-cap
+4608 constant cc-macro-direct-cap
 \ The selectors that switch these arrays follow the include pool below.
 
 \ cc-pp-to-pool ( -- )  Make the macro pool the sink (die 35 when full).
 : cc-pp-to-pool
   cc-macro-pool cc-macro-pool-pos @
-  cc-macro-pool-cap [lit] 35
+  cc-macro-pool-cap 35
   cc-pp-sink-push ;
 
 \ cc-pp-from-pool ( -- )  Keep what was written to the pool; resume the
@@ -241,13 +241,13 @@ variable cc-macro-pool-pos
 \ hashes there (0 for none), and cc-macro-hnext links each macro to the
 \ next older one in its bucket (-1 at the end), so a chain is walked
 \ newest-first.
-create cc-macro-bucket  cc-name-buckets [lit] 8 * allot
-create cc-macro-hnext   cc-macro-direct-cap [lit] 8 * allot
+create cc-macro-bucket  cc-name-buckets 8 * allot
+create cc-macro-hnext   cc-macro-direct-cap 8 * allot
 
 \ cc-macro-hash-reset ( -- )  Empty every bucket (with cc-macro-count 0).
 : cc-macro-hash-reset
-  [lit] 0 begin, dup cc-name-buckets < while,
-    [lit] 0 over cc-macro-bucket cell[] !  1+
+  0 begin, dup cc-name-buckets < while,
+    0 over cc-macro-bucket cell[] !  1+
   repeat, drop ;
 cc-macro-hash-reset
 
@@ -264,7 +264,7 @@ cc-macro-hash-reset
 \ table already holds cc-macro-cap macros.
 : cc-macro-record
   cc-macro-count @ 1+
-  cc-macro-cap [lit] 34 cc-check-cap
+  cc-macro-cap 34 cc-check-cap
   cc-macro-count @ >r
   r@ cc-macro-params    cell[] !
   r@ cc-macro-body-len  cell[] !
@@ -272,8 +272,8 @@ cc-macro-hash-reset
   r@ cc-macro-name-len  cell[] !
   r@ cc-macro-name-addr cell[] !
   r@ cc-macro-link
-  [lit] 0 r> cc-macro-busy cell[] !
-  [lit] 1 cc-macro-count +! ;
+  0 r> cc-macro-busy cell[] !
+  1 cc-macro-count +! ;
 
 \ cc-macro-find ( a u -- i | -1 )  The newest macro named a u, so a later
 \ #define of the same name wins: the newest of its bucket's chain whose
@@ -309,20 +309,20 @@ variable cc-prep-at-line-start                    \ true at the start of a line
 \ cc-prep-peek ( -- c )  Current byte; 0 at EOR.
 : cc-prep-peek
   cc-prep-eor? if,
-    [lit] 0
+    0
   else,
     cc-prep-src-addr @ cc-prep-src-pos @ + c@
   then, ;
 
 \ cc-prep-advance ( -- )
 : cc-prep-advance
-  [lit] 1 cc-prep-src-pos +! ;
+  1 cc-prep-src-pos +! ;
 
 \ cc-prep-peek2 ( -- c )  The byte one past pos; 0 if that is at/after EOR.
 \ Used to recognise two-byte markers such as /* and */.
 : cc-prep-peek2
   cc-prep-src-pos @ 1+ cc-prep-src-len @ >= if,
-    [lit] 0
+    0
   else,
     cc-prep-src-addr @ cc-prep-src-pos @ + 1+ c@
   then, ;
@@ -353,7 +353,7 @@ variable cc-pp-pending-nl
 : cc-pp-flush-nl
   begin, cc-pp-pending-nl @ while,
     nl cc-prep-emit-byte
-    [lit] 1 cc-pp-pending-nl -!
+    1 cc-pp-pending-nl -!
   repeat, ;
 
 \ ===========================================================================
@@ -363,16 +363,16 @@ variable cc-pp-pending-nl
 \ cc-pp-put-mode: put-emit copies it to the sink, put-count only counts its
 \ newlines as owed, put-drop does nothing.
 
-[lit] 0 constant put-drop
-[lit] 1 constant put-emit
-[lit] 2 constant put-count
+0 constant put-drop
+1 constant put-emit
+2 constant put-count
 variable cc-pp-put-mode
 
 \ cc-pp-put ( c -- )  Dispose of one walked-over byte.
 : cc-pp-put
   cc-pp-put-mode @ put-emit = if, cc-prep-emit-byte exit, then,
   cc-pp-put-mode @ put-count = if,
-    nl = if, [lit] 1 cc-pp-pending-nl +! then, exit,
+    nl = if, 1 cc-pp-pending-nl +! then, exit,
   then,
   drop ;
 
@@ -383,11 +383,11 @@ variable cc-pp-put-mode
 \ line, with LF or CRLF.
 : cc-pp-line-continuation?
   backslash nl cc-prep-at? if, true exit, then,
-  backslash [lit] 13 cc-prep-at? if,
-    cc-prep-src-pos @ [lit] 2 + cc-prep-src-len @ < if,
-      cc-prep-src-addr @ cc-prep-src-pos @ + [lit] 2 + c@ nl = exit,
+  backslash 13 cc-prep-at? if,
+    cc-prep-src-pos @ 2 + cc-prep-src-len @ < if,
+      cc-prep-src-addr @ cc-prep-src-pos @ + 2 + c@ nl = exit,
     then,
-  then, [lit] 0 ;
+  then, 0 ;
 
 \ cc-pp-block-comment ( -- )  pos at "/*": walk through the closing "*/",
 \ or to EOR.
@@ -415,7 +415,7 @@ variable cc-pp-put-mode
 : cc-pp-literal-splices
   begin, backslash nl cc-prep-at? while,
     cc-prep-advance cc-prep-advance
-    cc-pp-put-mode @ put-drop <> if, [lit] 1 cc-pp-pending-nl +! then,
+    cc-pp-put-mode @ put-drop <> if, 1 cc-pp-pending-nl +! then,
   repeat, ;
 
 \ cc-pp-literal ( -- )  pos at a ' or ": walk through the closing quote.
@@ -503,21 +503,21 @@ variable cc-prep-ident-len
   dup cc-prep-ident-len @ = if,
     cc-prep-ident-addr @ swap bytes-eq
   else,
-    2drop [lit] 0
+    2drop 0
   then, ;
 
 \ cc-pp-need-name ( -- )  Read the name a directive requires (#ifdef NAME,
 \ defined NAME) into cc-prep-ident-{addr,len}; die 42 if there is none.
 : cc-pp-need-name
   cc-prep-skip-blanks
-  cc-prep-peek ident-start? 0= if, [lit] 42 cc-die then,
+  cc-prep-peek ident-start? 0= if, 42 cc-die then,
   cc-prep-read-ident ;
 
 \ cc-pp-need-rparen ( -- )  Step past the ')' that closes `defined(NAME`
 \ or a #define's parameter list; die 47 if it isn't there.
 : cc-pp-need-rparen
   cc-prep-skip-blanks
-  cc-prep-peek [char] ) <> if, [lit] 47 cc-die then,
+  cc-prep-peek [char] ) <> if, 47 cc-die then,
   cc-prep-advance ;
 
 \ cc-pp-copy-number ( -- )  A number is copied whole, suffix and all, so
@@ -534,30 +534,30 @@ variable cc-prep-ident-len
 \ another; a file's bytes are released when its #include ends.
 \ ===========================================================================
 
-[lit] 1048576 constant cc-prep-inc-cap
+1048576 constant cc-prep-inc-cap
 create cc-prep-inc-buf  cc-prep-inc-cap allot
 variable cc-prep-inc-depth
 variable cc-prep-inc-top                          \ bytes of the pool in use
-[lit] 32 constant cc-prep-direct-depth
+32 constant cc-prep-direct-depth
 
 \ ===========================================================================
 \ Path building.  Concat prefix + name + NUL into cc-prep-path-buf.
 \ ===========================================================================
 
-[lit] 1024 constant cc-prep-path-cap
+1024 constant cc-prep-path-cap
 create cc-prep-path-buf  cc-prep-path-cap allot
 variable cc-prep-path-out
 
 \ cc-prep-append ( src-addr src-len -- )  Append bytes to cc-prep-path-buf.
 \ Dies with code 33 if they and the closing NUL would not fit.
 : cc-prep-append
-  cc-prep-path-out @ over + 1+ cc-prep-path-cap [lit] 33 cc-check-cap
+  cc-prep-path-out @ over + 1+ cc-prep-path-cap 33 cc-check-cap
   begin,
-    dup [lit] 0 >
+    dup 0 >
   while,
     over c@
     cc-prep-path-buf cc-prep-path-out @ + c!
-    [lit] 1 cc-prep-path-out +!
+    1 cc-prep-path-out +!
     swap 1+ swap
     1-
   repeat,
@@ -567,51 +567,51 @@ variable cc-prep-path-out
 \ Build NUL-terminated cc-prep-path-buf = prefix + name + 0.
 : cc-prep-build-path
   >r >r                                            ( pa pu ; R: nu na )
-  [lit] 0 cc-prep-path-out !
+  0 cc-prep-path-out !
   cc-prep-append                                   \ append prefix
   r> r>                                            ( na nu )
   cc-prep-append                                   \ append name
-  [lit] 0 cc-prep-path-buf cc-prep-path-out @ + c! ;  \ NUL
+  0 cc-prep-path-buf cc-prep-path-out @ + c! ;        \ NUL
 
 \ Include directories are explicit and relative to the process's working
 \ directory.  Quote includes first search the including file's
 \ directory; angle includes search only the configured directories.
-[lit] 32 constant cc-prep-include-max
+32 constant cc-prep-include-max
 create cc-prep-include-dirs  cc-prep-include-max cc-prep-path-cap * allot
-create cc-prep-include-lens  cc-prep-include-max [lit] 8 * allot
+create cc-prep-include-lens  cc-prep-include-max 8 * allot
 variable cc-prep-include-count
 create cc-prep-source-path  cc-prep-path-cap allot
 variable cc-prep-source-len
 create cc-prep-file-paths  cc-prep-direct-depth 1+ cc-prep-path-cap * allot
-create cc-prep-file-lens   cc-prep-direct-depth 1+ [lit] 8 * allot
+create cc-prep-file-lens   cc-prep-direct-depth 1+ 8 * allot
 variable cc-prep-inc-mode                         \ 1=quote, 2=angle
 
 
 \ cc-prep-copy-path ( a u dst -- )  Copy a path including a new terminator.
 : cc-prep-copy-path
-  >r dup cc-prep-path-cap 1- [lit] 33 cc-check-cap
+  >r dup cc-prep-path-cap 1- 33 cc-check-cap
   begin, dup while,
     over c@ r@ c!  r> 1+ >r  swap 1+ swap 1-
   repeat,
-  2drop [lit] 0 r> c! ;
+  2drop 0 r> c! ;
 
 : cc-prep-source-name
   dup cc-prep-source-len ! cc-prep-source-path cc-prep-copy-path ;
 
 : cc-prep-add-include
-  cc-prep-include-count @ 1+ cc-prep-include-max [lit] 33 cc-check-cap
-  [lit] 0 cc-prep-path-out ! cc-prep-append
+  cc-prep-include-count @ 1+ cc-prep-include-max 33 cc-check-cap
+  0 cc-prep-path-out ! cc-prep-append
   cc-prep-path-out @ if,
     cc-prep-path-buf cc-prep-path-out @ + 1- c@ [char] / <> if,
       [char] / cc-prep-path-buf cc-prep-path-out @ + c!
-      [lit] 1 cc-prep-path-out +!
+      1 cc-prep-path-out +!
     then,
   then,
   cc-prep-path-out @ dup cc-prep-include-count @ cc-prep-include-lens cell[] !
   cc-prep-path-buf swap
   cc-prep-include-count @ cc-prep-path-cap * cc-prep-include-dirs +
   cc-prep-copy-path
-  [lit] 1 cc-prep-include-count +! ;
+  1 cc-prep-include-count +! ;
 
 \ cc-prep-directory ( a u -- a dir-u )  Prefix through the final slash.
 : cc-prep-directory
@@ -633,7 +633,7 @@ variable cc-prep-inc-mode                         \ 1=quote, 2=angle
 \ File loading.  Reads a file into the current include-pool slot.
 \ ===========================================================================
 \ Linux O_RDONLY = 0.
-: cc-prep-try-open  [lit] 0 [lit] 0 open ;         ( path-addr -- fd )
+: cc-prep-try-open  0 0 open ;                     ( path-addr -- fd )
 
 variable cc-prep-load-name-a
 variable cc-prep-load-name-u
@@ -646,17 +646,17 @@ variable cc-prep-load-name-u
   \ Absolute names are already complete in either include form.
   cc-prep-load-name-u @ if,
     cc-prep-load-name-a @ c@ [char] / = if,
-      [lit] 0 [lit] 0 cc-prep-load-name-a @ cc-prep-load-name-u @
+      0 0 cc-prep-load-name-a @ cc-prep-load-name-u @
       cc-prep-build-path cc-prep-path-buf cc-prep-try-open exit,
     then,
   then,
-  cc-prep-inc-mode @ [lit] 1 = if,
+  cc-prep-inc-mode @ 1 = if,
     cc-prep-current-path cc-prep-inc-depth @ cc-prep-file-lens cell[] @
     cc-prep-directory cc-prep-load-name-a @ cc-prep-load-name-u @
     cc-prep-build-path cc-prep-path-buf cc-prep-try-open
     dup 0< 0= if, exit, then, drop
   then,
-  [lit] 0
+  0
   begin, dup cc-prep-include-count @ < while,
     dup cc-prep-path-cap * cc-prep-include-dirs +
     over cc-prep-include-lens cell[] @
@@ -669,14 +669,14 @@ variable cc-prep-load-name-u
 : cc-prep-load-file
   cc-prep-load-name-u ! cc-prep-load-name-a !
   cc-prep-inc-depth @ 1+
-  cc-prep-direct-depth [lit] 31 cc-check-cap
+  cc-prep-direct-depth 31 cc-check-cap
   cc-prep-open-include
-  dup 0< if, drop [lit] 30 cc-die then,
+  dup 0< if, drop 30 cc-die then,
   >r
   cc-prep-record-path
   cc-prep-inc-buf cc-prep-inc-top @ +
   r@ over cc-prep-inc-cap
-  cc-prep-inc-top @ - [lit] 32 cc-read-all
+  cc-prep-inc-top @ - 32 cc-read-all
   dup cc-prep-inc-top +!
   r> close drop ;
 
@@ -700,8 +700,8 @@ defer cc-pp-rescan-tail-fwd
 : cc-pp-expand-text
   cc-prep-src-addr @ >r  cc-prep-src-len @ >r  cc-prep-src-pos @ >r
   cc-prep-in-file @ >r  cc-prep-at-line-start @ >r
-  cc-prep-src-len ! cc-prep-src-addr !  [lit] 0 cc-prep-src-pos !
-  [lit] 0 cc-prep-in-file !
+  cc-prep-src-len ! cc-prep-src-addr !  0 cc-prep-src-pos !
+  0 cc-prep-in-file !
   bl cc-prep-emit-byte  cc-pp-scan-fwd  bl cc-prep-emit-byte
   r> cc-prep-at-line-start !  r> cc-prep-in-file !
   r> cc-prep-src-pos !  r> cc-prep-src-len !  r> cc-prep-src-addr ! ;
@@ -734,10 +734,10 @@ create cc-pp-n-defined  s, defined
 \ continuations skipped) is '('.  Otherwise pos is left where it was, and
 \ the name is not a call.
 : cc-pp-paren-ahead?
-  cc-prep-src-pos @ [lit] 0                        ( pos0 nls )
+  cc-prep-src-pos @ 0                              ( pos0 nls )
   begin,
     cc-pp-line-continuation? if,                   \ leave pos at its nl
-      cc-prep-advance cc-prep-peek [lit] 13 = if, cc-prep-advance then,
+      cc-prep-advance cc-prep-peek 13 = if, cc-prep-advance then,
     then,
     cc-prep-peek bl =  cc-prep-peek tab = or  cc-prep-peek nl = or
   while,
@@ -747,12 +747,12 @@ create cc-pp-n-defined  s, defined
   cc-prep-peek lparen = if,
     cc-pp-pending-nl +!  drop  cc-prep-advance  true
   else,
-    drop  cc-prep-src-pos !  [lit] 0
+    drop  cc-prep-src-pos !  0
   then, ;
 
 \ A call's arguments are recorded as (addr, len) pairs, 16 bytes each, in a
 \ record block taken from the scratch space.
-[lit] 16 constant cc-pp-args-max
+16 constant cc-pp-args-max
 
 variable cc-pp-ca-recs                            \ the record block
 variable cc-pp-ca-n                               \ arguments so far
@@ -762,33 +762,33 @@ variable cc-pp-ca-start                           \ where this argument began
 \ cc-pp-ca-record ( -- )  The argument from cc-pp-ca-start to pos is done.
 \ Dies with 46 past cc-pp-args-max arguments.
 : cc-pp-ca-record
-  cc-pp-ca-n @ 1+ cc-pp-args-max [lit] 46 cc-check-cap
-  cc-pp-ca-recs @ cc-pp-ca-n @ [lit] 16 * +                 ( rec )
+  cc-pp-ca-n @ 1+ cc-pp-args-max 46 cc-check-cap
+  cc-pp-ca-recs @ cc-pp-ca-n @ 16 * +                       ( rec )
   cc-prep-src-addr @ cc-pp-ca-start @ + over !
-  cc-prep-src-pos @ cc-pp-ca-start @ -  swap [lit] 8 + !
-  [lit] 1 cc-pp-ca-n +! ;
+  cc-prep-src-pos @ cc-pp-ca-start @ -  swap 8 + !
+  1 cc-pp-ca-n +! ;
 
 \ cc-pp-collect-args ( recs -- n )  pos is just past the call's '('.  Split
 \ the arguments at the commas outside inner parentheses, record each as a
 \ slice of the region, and stop past the closing ')'.  A call that runs off
 \ the end of its region dies with 44.
 : cc-pp-collect-args
-  cc-pp-ca-recs !  [lit] 0 cc-pp-ca-n !  [lit] 1 cc-pp-ca-depth !
+  cc-pp-ca-recs !  0 cc-pp-ca-n !  1 cc-pp-ca-depth !
   cc-prep-src-pos @ cc-pp-ca-start !
   put-drop cc-pp-put-mode !
   begin,
-    cc-prep-eor? if, [lit] 44 cc-die then,
+    cc-prep-eor? if, 44 cc-die then,
     cc-prep-peek
     dup [char] " =  over [char] ' = or if, drop cc-pp-literal else,
     [char] / [char] * cc-prep-at? if, drop cc-pp-block-comment else,
     [char] / [char] / cc-prep-at? if, drop cc-pp-line-comment else,
-    dup lparen = if, drop [lit] 1 cc-pp-ca-depth +! cc-prep-advance else,
-    dup [char] , =  cc-pp-ca-depth @ [lit] 1 = and if,
+    dup lparen = if, drop 1 cc-pp-ca-depth +! cc-prep-advance else,
+    dup [char] , =  cc-pp-ca-depth @ 1 = and if,
       drop cc-pp-ca-record cc-prep-advance
       cc-prep-src-pos @ cc-pp-ca-start !
     else,
     [char] ) = if,
-      [lit] 1 cc-pp-ca-depth -!
+      1 cc-pp-ca-depth -!
       cc-pp-ca-depth @ 0= if,
         cc-pp-ca-record cc-prep-advance cc-pp-ca-n @ exit,
       then,
@@ -801,10 +801,10 @@ variable cc-pp-ca-start                           \ where this argument began
 \ Argument records retain both spellings: ordinary substitution uses the
 \ fully expanded argument; # and ## use its unexpanded spelling.
 : cc-pp-duplicate-args
-  [lit] 16 * dup cc-pp-scratch-alloc >r
+  16 * dup cc-pp-scratch-alloc >r
   r@ swap
   begin, dup while,
-    [lit] 8 - >r over r@ + @ over r@ + ! r>
+    8 - >r over r@ + @ over r@ + ! r>
   repeat,
   drop 2drop r> ;
 
@@ -814,10 +814,10 @@ variable cc-pp-sub-n
 
 \ cc-pp-trim-slice ( a u -- a' u' )  Strip argument-edge whitespace.
 : cc-pp-trim-slice
-  begin, dup if, over c@ space? else, [lit] 0 then, while,
+  begin, dup if, over c@ space? else, 0 then, while,
     swap 1+ swap 1-
   repeat,
-  begin, dup if, 2dup + 1- c@ space? else, [lit] 0 then, while, 1- repeat, ;
+  begin, dup if, 2dup + 1- c@ space? else, 0 then, while, 1- repeat, ;
 
 variable cc-pp-string-quote
 variable cc-pp-string-escape
@@ -832,11 +832,11 @@ variable cc-pp-string-a
 variable cc-pp-string-u
 : cc-pp-string-peek  cc-pp-string-a @ c@ ;
 : cc-pp-string-step
-  [lit] 1 cc-pp-string-a +! [lit] 1 cc-pp-string-u -! ;
+  1 cc-pp-string-a +! 1 cc-pp-string-u -! ;
 : cc-pp-string-at?
-  cc-pp-string-u @ [lit] 1 > if,
+  cc-pp-string-u @ 1 > if,
     cc-pp-string-a @ 1+ c@ = swap cc-pp-string-peek = and
-  else, 2drop [lit] 0 then, ;
+  else, 2drop 0 then, ;
 
 : cc-pp-string-comment
   [char] / [char] * cc-pp-string-at? if,
@@ -848,7 +848,7 @@ variable cc-pp-string-u
       cc-pp-string-step
     repeat,
   else,
-    begin, cc-pp-string-u @ if, cc-pp-string-peek nl <> else, [lit] 0 then,
+    begin, cc-pp-string-u @ if, cc-pp-string-peek nl <> else, 0 then,
     while, cc-pp-string-step repeat,
   then, ;
 
@@ -857,8 +857,8 @@ variable cc-pp-string-u
 : cc-pp-stringify
   \ Whitespace is collapsed below, after physical splices are removed.
   cc-pp-string-u ! cc-pp-string-a !
-  [lit] 0 cc-pp-string-quote ! [lit] 0 cc-pp-string-escape !
-  [lit] 0 cc-pp-string-space ! true cc-pp-string-start !
+  0 cc-pp-string-quote ! 0 cc-pp-string-escape !
+  0 cc-pp-string-space ! true cc-pp-string-start !
   [char] " cc-prep-emit-byte
   begin, cc-pp-string-u @ while,
     backslash nl cc-pp-string-at? if,
@@ -869,10 +869,10 @@ variable cc-pp-string-u
     cc-pp-string-quote @ if,
       dup cc-pp-string-byte
       cc-pp-string-escape @ if,
-        drop [lit] 0 cc-pp-string-escape !
+        drop 0 cc-pp-string-escape !
       else,
         dup backslash = if, true cc-pp-string-escape ! then,
-        cc-pp-string-quote @ = if, [lit] 0 cc-pp-string-quote ! then,
+        cc-pp-string-quote @ = if, 0 cc-pp-string-quote ! then,
       then,
       cc-pp-string-step
     else,
@@ -886,7 +886,7 @@ variable cc-pp-string-u
           cc-pp-string-space @ cc-pp-string-start @ 0= and if,
             bl cc-prep-emit-byte
           then,
-          [lit] 0 cc-pp-string-space ! [lit] 0 cc-pp-string-start !
+          0 cc-pp-string-space ! 0 cc-pp-string-start !
           dup [char] " = over [char] ' = or if, dup cc-pp-string-quote ! then,
           cc-pp-string-byte cc-pp-string-step
         then,
@@ -900,8 +900,8 @@ variable cc-pp-sub-joining
 
 \ The next nonblank body byte after this parameter is the paste marker.
 : cc-pp-paste-ahead?
-  swap [lit] 2 + swap [lit] 2 - cc-pp-trim-slice
-  dup if, drop c@ [lit] 3 = else, 2drop [lit] 0 then, ;
+  swap 2 + swap 2 - cc-pp-trim-slice
+  dup if, drop c@ 3 = else, 2drop 0 then, ;
 
 variable cc-pp-arg-index
 variable cc-pp-arg-paste
@@ -909,34 +909,34 @@ variable cc-pp-arg-paste
 : cc-pp-arg-expanded?
   cc-pp-arg-index !
   dup cc-macro-body-addr cell[] @ swap cc-macro-body-len cell[] @
-  [lit] 0 cc-pp-arg-paste !
+  0 cc-pp-arg-paste !
   begin, dup while,
     over c@
-    dup [lit] 1 = if,
+    dup 1 = if,
       drop
       over 1+ c@ cc-pp-arg-index @ = if,
         2dup cc-pp-paste-ahead? cc-pp-arg-paste @ or 0= if,
           2drop true exit,
         then,
       then,
-      [lit] 0 cc-pp-arg-paste ! swap [lit] 2 + swap [lit] 2 -
+      0 cc-pp-arg-paste ! swap 2 + swap 2 -
     else,
-    dup [lit] 2 = if,
-      drop [lit] 0 cc-pp-arg-paste ! swap [lit] 2 + swap [lit] 2 -
+    dup 2 = if,
+      drop 0 cc-pp-arg-paste ! swap 2 + swap 2 -
     else,
-    dup [lit] 3 = if,
+    dup 3 = if,
       drop true cc-pp-arg-paste ! swap 1+ swap 1-
     else,
-      space? 0= if, [lit] 0 cc-pp-arg-paste ! then,
+      space? 0= if, 0 cc-pp-arg-paste ! then,
       swap 1+ swap 1-
     then, then, then,
-  repeat, 2drop [lit] 0 ;
+  repeat, 2drop 0 ;
 
 \ Arguments used only by #/## (or not used) still owe their source
 \ newlines even though no argument prescan walks them.
 : cc-pp-count-raw-lines
   begin, dup while,
-    over c@ nl = if, [lit] 1 cc-pp-pending-nl +! then,
+    over c@ nl = if, 1 cc-pp-pending-nl +! then,
     swap 1+ swap 1-
   repeat, 2drop ;
 
@@ -946,12 +946,12 @@ variable cc-pp-arg-paste
   >r
   begin, dup while,
     1- r@ over cc-pp-arg-expanded? if,
-      2dup [lit] 16 * +
-      dup >r dup @ swap [lit] 8 + @
+      2dup 16 * +
+      dup >r dup @ swap 8 + @
       cc-pp-temp-begin cc-pp-expand-text cc-pp-temp-end
-      r@ [lit] 8 + ! r> !
+      r@ 8 + ! r> !
     else,
-      2dup [lit] 16 * + dup @ swap [lit] 8 + @ cc-pp-count-raw-lines
+      2dup 16 * + dup @ swap 8 + @ cc-pp-count-raw-lines
     then,
   repeat,
   2drop r> drop ;
@@ -960,27 +960,27 @@ variable cc-pp-arg-paste
   \ ( k raw? -- a u )  Missing parameters have empty text.
   if, cc-pp-sub-raw @ else, cc-pp-sub-recs @ then,
   over cc-pp-sub-n @ < if,
-    swap [lit] 16 * + dup @ swap [lit] 8 + @
-  else, 2drop [lit] 0 [lit] 0 then, ;
+    swap 16 * + dup @ swap 8 + @
+  else, 2drop 0 0 then, ;
 
 : cc-pp-substitute
-  [lit] 0 cc-pp-sub-joining !
+  0 cc-pp-sub-joining !
   begin, dup while,
     over c@
-    dup [lit] 3 = if,
+    dup 3 = if,
       drop
       begin, cc-pp-out-pos @ if,
         cc-pp-out @ cc-pp-out-pos @ + 1- c@ space?
-      else, [lit] 0 then, while, [lit] 1 cc-pp-out-pos -! repeat,
+      else, 0 then, while, 1 cc-pp-out-pos -! repeat,
       true cc-pp-sub-joining !
       swap 1+ swap 1- cc-pp-trim-slice
     else,
-    dup [lit] 2 = if,
+    dup 2 = if,
       drop over 1+ c@ true cc-pp-sub-argument cc-pp-stringify
-      [lit] 0 cc-pp-sub-joining !
-      swap [lit] 2 + swap [lit] 2 -
+      0 cc-pp-sub-joining !
+      swap 2 + swap 2 -
     else,
-    [lit] 1 = if,
+    1 = if,
       2dup cc-pp-paste-ahead? cc-pp-sub-joining @ or >r
       over 1+ c@ r@ cc-pp-sub-argument
       r@ if,
@@ -988,11 +988,11 @@ variable cc-pp-arg-paste
       else,
         bl cc-prep-emit-byte cc-pp-emit-bytes bl cc-prep-emit-byte
       then,
-      r> drop [lit] 0 cc-pp-sub-joining !
-      swap [lit] 2 + swap [lit] 2 -
+      r> drop 0 cc-pp-sub-joining !
+      swap 2 + swap 2 -
     else,
       over c@ cc-prep-emit-byte
-      [lit] 0 cc-pp-sub-joining ! swap 1+ swap 1-
+      0 cc-pp-sub-joining ! swap 1+ swap 1-
     then, then, then,
   repeat, 2drop ;
 
@@ -1006,7 +1006,7 @@ variable cc-pp-arg-paste
   true over cc-macro-busy-cell !
   dup cc-macro-body-addr cell[] @  over cc-macro-body-len cell[] @
   cc-pp-expand-text
-  [lit] 0 swap cc-macro-busy-cell !
+  0 swap cc-macro-busy-cell !
   r> cc-pp-rescan-tail-fwd ;
 
 \ cc-pp-expand-call ( i -- )  The '(' of function-like macro i's call has
@@ -1017,10 +1017,10 @@ variable cc-pp-arg-paste
 : cc-pp-expand-call
   cc-pp-out-pos @ >r
   cc-pp-scratch-top @ >r                           ( i ; R: top )
-  cc-pp-args-max [lit] 16 * cc-pp-scratch-alloc    ( i recs )
+  cc-pp-args-max 16 * cc-pp-scratch-alloc          ( i recs )
   dup cc-pp-collect-args >r                        ( i recs ; R: top n )
-  over cc-macro-params cell[] @ r@ <  r@ [lit] 1 > and if,
-    [lit] 45 cc-die
+  over cc-macro-params cell[] @ r@ <  r@ 1 > and if,
+    45 cc-die
   then,
   r>                                               ( i recs n )
   2dup cc-pp-duplicate-args >r
@@ -1035,7 +1035,7 @@ variable cc-pp-arg-paste
   cc-pp-temp-end                                   ( i a u )
   rot true over cc-macro-busy-cell ! >r            ( a u ; R: top i )
   cc-pp-expand-text
-  [lit] 0 r> cc-macro-busy-cell !
+  0 r> cc-macro-busy-cell !
   r> cc-pp-scratch-top !
   r> cc-pp-rescan-tail-fwd ;
 
@@ -1051,11 +1051,11 @@ variable cc-pp-tail-name
   cc-pp-out-pos @ cc-pp-tail-end !
   begin, cc-pp-tail-end @ cc-pp-tail-start @ > if,
     cc-pp-out @ cc-pp-tail-end @ + 1- c@ space?
-  else, [lit] 0 then, while, [lit] 1 cc-pp-tail-end -! repeat,
+  else, 0 then, while, 1 cc-pp-tail-end -! repeat,
   cc-pp-tail-end @ cc-pp-tail-name !
   begin, cc-pp-tail-name @ cc-pp-tail-start @ > if,
     cc-pp-out @ cc-pp-tail-name @ + 1- c@ ident-cont?
-  else, [lit] 0 then, while, [lit] 1 cc-pp-tail-name -! repeat,
+  else, 0 then, while, 1 cc-pp-tail-name -! repeat,
   cc-pp-tail-name @ cc-pp-tail-end @ = if, exit, then,
   cc-pp-out @ cc-pp-tail-name @ + cc-pp-unavailable? if, exit, then,
   cc-pp-out @ cc-pp-tail-name @ + dup c@ ident-start? 0= if, drop exit, then,
@@ -1076,7 +1076,7 @@ variable cc-pp-tail-name
 : cc-pp-ident
   cc-prep-read-ident
   cc-pp-in-if @ if,
-    cc-pp-n-defined [lit] 7 cc-prep-ident= if, cc-pp-defined exit, then,
+    cc-pp-n-defined 7 cc-prep-ident= if, cc-pp-defined exit, then,
   then,
   cc-prep-ident-addr @ cc-pp-unavailable? if,
     cc-prep-ident-addr @ cc-prep-ident-len @ cc-pp-emit-bytes exit,
@@ -1116,12 +1116,12 @@ variable cc-pp-tail-name
 \   cond-seek  no group taken yet: drop lines, but an #elif or #else may
 \              take the next one
 
-[lit] 0 constant cond-take
-[lit] 1 constant cond-done
-[lit] 2 constant cond-seek
+0 constant cond-take
+1 constant cond-done
+2 constant cond-seek
 
-[lit] 64 constant cc-pp-cond-cap
-create cc-pp-cond  cc-pp-cond-cap [lit] 8 * allot
+64 constant cc-pp-cond-cap
+create cc-pp-cond  cc-pp-cond-cap 8 * allot
 variable cc-pp-cond-depth
 
 \ cc-pp-cond-top ( -- cell )  The innermost open #if's cell.
@@ -1132,7 +1132,7 @@ variable cc-pp-cond-depth
   cc-pp-cond-depth @ if,
     cc-pp-cond-top @ cond-take <>
   else,
-    [lit] 0
+    0
   then, ;
 
 \ ---------------------------------------------------------------------------
@@ -1173,11 +1173,11 @@ variable cc-pp-cond-depth
     cc-prep-in-file @ if,
       nl cc-prep-emit-byte  true cc-prep-at-line-start !
     else,
-      bl cc-prep-emit-byte  [lit] 1 cc-pp-pending-nl +!
+      bl cc-prep-emit-byte  1 cc-pp-pending-nl +!
     then,
     exit,
   then,
-  [lit] 0 cc-prep-at-line-start !
+  0 cc-prep-at-line-start !
   cc-prep-in-file @ if,
     cc-pp-skipping? if, cc-pp-skip-char exit, then,
   then,
@@ -1189,7 +1189,7 @@ variable cc-pp-cond-depth
     cc-pp-comment exit,
   then,
   backslash nl cc-prep-at?  cc-prep-in-file @ 0= and if,
-    cc-prep-advance cc-prep-advance  [lit] 1 cc-pp-pending-nl +! exit,
+    cc-prep-advance cc-prep-advance  1 cc-pp-pending-nl +! exit,
   then,
   cc-prep-peek digit?       if, cc-pp-copy-number exit, then,
   cc-prep-peek ident-start? if, cc-pp-ident       exit, then,
@@ -1210,7 +1210,7 @@ variable cc-prep-isd-save-pos
 \ is a directive.  Looks ahead only at a line start, so a long line of
 \ blanks is scanned once, not once per byte.
 : cc-prep-at-directive?
-  cc-prep-at-line-start @ 0= if, [lit] 0 exit, then,
+  cc-prep-at-line-start @ 0= if, 0 exit, then,
   cc-prep-line-is-directive? ;
 
 \ cc-pp-scan ( -- )  Walk the current region to its end.  In a file, a line
@@ -1221,11 +1221,11 @@ variable cc-prep-isd-save-pos
   begin,
     cc-prep-eor? 0=
   while,
-    cc-prep-in-file @ if, cc-prep-at-directive? else, [lit] 0 then,
+    cc-prep-in-file @ if, cc-prep-at-directive? else, 0 then,
     if,
       cc-prep-handle-directive-fwd
       cc-pp-flush-nl
-      [lit] 0 cc-prep-at-line-start !
+      0 cc-prep-at-line-start !
     else,
       cc-pp-scan-char
     then,
@@ -1254,16 +1254,16 @@ defer cc-pp-eval
   cc-pp-line-slice
   true cc-pp-in-if !
   cc-pp-temp-begin cc-pp-expand-text cc-pp-temp-end
-  [lit] 0 cc-pp-in-if !
+  0 cc-pp-in-if !
   cc-pp-eval 0= 0=
   r> cc-pp-scratch-top ! ;
 
 \ cc-pp-cond-push ( state -- )  Open an #if.  Dies with 38 past
 \ cc-pp-cond-cap nested ones.
 : cc-pp-cond-push
-  cc-pp-cond-depth @ 1+ cc-pp-cond-cap [lit] 38 cc-check-cap
+  cc-pp-cond-depth @ 1+ cc-pp-cond-cap 38 cc-check-cap
   cc-pp-cond-depth @ cc-pp-cond cell[] !
-  [lit] 1 cc-pp-cond-depth +! ;
+  1 cc-pp-cond-depth +! ;
 
 \ cc-pp-cond-open ( f -- )  Open an #if whose first group is taken iff f.
 : cc-pp-cond-open
@@ -1276,7 +1276,7 @@ defer cc-pp-eval
 
 \ cc-pp-need-group ( -- )  #elif / #else / #endif with no #if open: die 41.
 : cc-pp-need-group
-  cc-pp-cond-depth @ 0= if, [lit] 41 cc-die then, ;
+  cc-pp-cond-depth @ 0= if, 41 cc-die then, ;
 
 create cc-pp-n-if      s, if
 create cc-pp-n-ifdef   s, ifdef
@@ -1289,7 +1289,7 @@ create cc-pp-n-endif   s, endif
 \ six conditionals, act on it and answer true.  Inside a dropped group an
 \ #if is not evaluated: the whole #if is dropped.
 : cc-pp-cond-directive
-  cc-pp-n-if [lit] 2 cc-prep-ident= if,
+  cc-pp-n-if 2 cc-prep-ident= if,
     cc-pp-skipping? if,
       cond-done cc-pp-cond-push
     else,
@@ -1297,7 +1297,7 @@ create cc-pp-n-endif   s, endif
     then,
     true exit,
   then,
-  cc-pp-n-ifdef [lit] 5 cc-prep-ident= if,
+  cc-pp-n-ifdef 5 cc-prep-ident= if,
     cc-pp-skipping? if,
       cond-done cc-pp-cond-push
     else,
@@ -1305,7 +1305,7 @@ create cc-pp-n-endif   s, endif
     then,
     true exit,
   then,
-  cc-pp-n-ifndef [lit] 6 cc-prep-ident= if,
+  cc-pp-n-ifndef 6 cc-prep-ident= if,
     cc-pp-skipping? if,
       cond-done cc-pp-cond-push
     else,
@@ -1313,7 +1313,7 @@ create cc-pp-n-endif   s, endif
     then,
     true exit,
   then,
-  cc-pp-n-elif [lit] 4 cc-prep-ident= if,
+  cc-pp-n-elif 4 cc-prep-ident= if,
     cc-pp-need-group
     cc-pp-cond-top @ cond-take = if, cond-done cc-pp-cond-top ! then,
     cc-pp-cond-top @ cond-seek = if,
@@ -1321,18 +1321,18 @@ create cc-pp-n-endif   s, endif
     then,
     true exit,
   then,
-  cc-pp-n-else [lit] 4 cc-prep-ident= if,
+  cc-pp-n-else 4 cc-prep-ident= if,
     cc-pp-need-group
     cc-pp-cond-top @ cond-seek = if, cond-take else, cond-done then,
     cc-pp-cond-top !
     true exit,
   then,
-  cc-pp-n-endif [lit] 5 cc-prep-ident= if,
+  cc-pp-n-endif 5 cc-prep-ident= if,
     cc-pp-need-group
-    [lit] 1 cc-pp-cond-depth -!
+    1 cc-pp-cond-depth -!
     true exit,
   then,
-  [lit] 0 ;
+  0 ;
 
 \ ---------------------------------------------------------------------------
 \ #include
@@ -1342,9 +1342,9 @@ create cc-pp-n-endif   s, endif
 \ Arrays indexed by cc-prep-inc-depth (parallel to the include-pool slots),
 \ so nested includes don't corrupt each other's restore state.
 cc-prep-direct-depth constant cc-prep-save-count
-create cc-prep-save-addr  cc-prep-save-count [lit] 8 * allot
-create cc-prep-save-len   cc-prep-save-count [lit] 8 * allot
-create cc-prep-save-pos   cc-prep-save-count [lit] 8 * allot
+create cc-prep-save-addr  cc-prep-save-count 8 * allot
+create cc-prep-save-len   cc-prep-save-count 8 * allot
+create cc-prep-save-pos   cc-prep-save-count 8 * allot
 
 \ cc-prep-save-slot ( arr -- addr )  Compute the save-slot address for the
 \ current include depth.  Arrays are indexed by cc-prep-inc-depth.
@@ -1359,12 +1359,12 @@ variable cc-prep-inc-expanded
 
 : cc-prep-include-literal
   cc-prep-skip-blanks
-  [lit] 0 cc-prep-inc-mode !
+  0 cc-prep-inc-mode !
   cc-prep-peek [char] " = if,
-    [lit] 1 cc-prep-inc-mode ! [char] " cc-prep-inc-end !
+    1 cc-prep-inc-mode ! [char] " cc-prep-inc-end !
   else,
     cc-prep-peek [char] < = if,
-      [lit] 2 cc-prep-inc-mode ! [char] > cc-prep-inc-end !
+      2 cc-prep-inc-mode ! [char] > cc-prep-inc-end !
     then,
   then,
   cc-prep-inc-mode @ if,
@@ -1374,37 +1374,37 @@ variable cc-prep-inc-expanded
       cc-prep-eor? 0= cc-prep-peek cc-prep-inc-end @ <> and
       cc-prep-peek nl <> and
     while,
-      cc-prep-inc-expanded @ cc-prep-inc-mode @ [lit] 1 = and
+      cc-prep-inc-expanded @ cc-prep-inc-mode @ 1 = and
       cc-prep-peek backslash = and if,
         cc-prep-advance
         cc-prep-eor? 0= cc-prep-peek nl <> and if, cc-prep-advance then,
       else, cc-prep-advance then,
     repeat,
     cc-prep-src-pos @ swap -
-    dup 0= cc-prep-peek cc-prep-inc-end @ <> or if, [lit] 30 cc-die then,
+    dup 0= cc-prep-peek cc-prep-inc-end @ <> or if, 30 cc-die then,
     cc-prep-peek cc-prep-inc-end @ = if, cc-prep-advance then,
     cc-prep-inc-expanded @ if,
       \ Macro expansion must yield exactly one header operand.
-      cc-prep-skip-blanks cc-prep-eor? 0= if, [lit] 30 cc-die then,
-      cc-prep-inc-mode @ [lit] 2 = if,
+      cc-prep-skip-blanks cc-prep-eor? 0= if, 30 cc-die then,
+      cc-prep-inc-mode @ 2 = if,
         \ Whitespace-sensitive angle token joining is not yet represented.
         \ Reject it explicitly instead of silently selecting another file.
         2dup begin, dup while,
-          over c@ space? if, [lit] 30 cc-die then,
+          over c@ space? if, 30 cc-die then,
           swap 1+ swap 1-
         repeat, 2drop
       then,
     then,
-    [lit] 0 cc-prep-inc-expanded !
+    0 cc-prep-inc-expanded !
     cc-prep-inc-top @ >r
     cc-prep-load-file
     cc-prep-src-addr @ cc-prep-save-addr cc-prep-save-slot !
     cc-prep-src-len  @ cc-prep-save-len  cc-prep-save-slot !
     cc-prep-src-pos  @ cc-prep-save-pos  cc-prep-save-slot !
-    [lit] 1 cc-prep-inc-depth +!
-    cc-prep-src-len ! cc-prep-src-addr ! [lit] 0 cc-prep-src-pos !
+    1 cc-prep-inc-depth +!
+    cc-prep-src-len ! cc-prep-src-addr ! 0 cc-prep-src-pos !
       cc-pp-scan
-    [lit] 1 cc-prep-inc-depth -!
+    1 cc-prep-inc-depth -!
     cc-prep-save-addr cc-prep-save-slot @ cc-prep-src-addr !
     cc-prep-save-len  cc-prep-save-slot @ cc-prep-src-len  !
     cc-prep-save-pos  cc-prep-save-slot @ cc-prep-src-pos  !
@@ -1416,7 +1416,7 @@ variable cc-prep-inc-expanded
 \ Preserve the original file region while parsing its expanded header token;
 \ recursive include search and location state still belong to that file.
 : cc-prep-handle-include
-  [lit] 0 cc-prep-inc-expanded !
+  0 cc-prep-inc-expanded !
   cc-prep-skip-blanks
   cc-prep-peek [char] " = cc-prep-peek [char] < = or
   if, cc-prep-include-literal exit, then,
@@ -1425,10 +1425,10 @@ variable cc-prep-inc-expanded
   cc-pp-temp-begin cc-pp-expand-text cc-pp-temp-end
   cc-prep-src-addr @ >r cc-prep-src-len @ >r cc-prep-src-pos @ >r
   cc-prep-at-line-start @ >r
-  cc-prep-src-len ! cc-prep-src-addr ! [lit] 0 cc-prep-src-pos !
+  cc-prep-src-len ! cc-prep-src-addr ! 0 cc-prep-src-pos !
   cc-prep-skip-blanks
   cc-prep-peek [char] " = cc-prep-peek [char] < = or 0= if,
-    [lit] 30 cc-die
+    30 cc-die
   then,
   true cc-prep-inc-expanded ! cc-prep-include-literal
   r> cc-prep-at-line-start !
@@ -1443,9 +1443,9 @@ variable cc-prep-inc-expanded
 \ A function-like macro's parameter names, while its body is copied:
 \ legacy source slices or direct logical names in scratch, looked up
 \ with cc-name-find. Direct scratch is released after copying the body.
-[lit] 16 constant cc-pp-params-max
-create cc-pp-param-addr  cc-pp-params-max [lit] 8 * allot
-create cc-pp-param-len   cc-pp-params-max [lit] 8 * allot
+16 constant cc-pp-params-max
+create cc-pp-param-addr  cc-pp-params-max 8 * allot
+create cc-pp-param-len   cc-pp-params-max 8 * allot
 variable cc-pp-param-count
 
 \ cc-pp-read-params ( -- )  pos is just past the '(' of `#define NAME(`.
@@ -1453,15 +1453,15 @@ variable cc-pp-param-count
 \ and blanks before the ')' dies with 47, more than cc-pp-params-max
 \ parameters with 48.
 : cc-pp-read-params
-  [lit] 0 cc-pp-param-count !
+  0 cc-pp-param-count !
   begin,
     cc-prep-skip-blanks
     cc-prep-peek ident-start? if,
-      cc-pp-param-count @ 1+ cc-pp-params-max [lit] 48 cc-check-cap
+      cc-pp-param-count @ 1+ cc-pp-params-max 48 cc-check-cap
       cc-prep-read-ident
       cc-prep-ident-addr @ cc-pp-param-count @ cc-pp-param-addr cell[] !
       cc-prep-ident-len  @ cc-pp-param-count @ cc-pp-param-len  cell[] !
-      [lit] 1 cc-pp-param-count +!
+      1 cc-pp-param-count +!
       cc-prep-skip-blanks
     then,
     cc-prep-peek [char] , =
@@ -1479,12 +1479,12 @@ variable cc-pp-param-count
 : cc-pp-copy-hash
   cc-prep-advance
   cc-prep-peek [char] # = if,
-    [lit] 3 cc-prep-emit-byte cc-prep-advance
+    3 cc-prep-emit-byte cc-prep-advance
   else,
     cc-prep-skip-blanks
     cc-pp-need-name cc-pp-param?
-    dup 0< if, [lit] 47 cc-die then,
-    [lit] 2 cc-prep-emit-byte cc-prep-emit-byte
+    dup 0< if, 47 cc-die then,
+    2 cc-prep-emit-byte cc-prep-emit-byte
   then, ;
 
 \ cc-pp-copy-body ( -- )  Copy the rest of the #define line to the sink (the
@@ -1495,7 +1495,7 @@ variable cc-pp-param-count
     cc-prep-eor? 0= cc-prep-peek nl <> and
   while,
     backslash nl cc-prep-at? if,
-      cc-prep-advance cc-prep-advance  [lit] 1 cc-pp-pending-nl +!
+      cc-prep-advance cc-prep-advance  1 cc-pp-pending-nl +!
     else,
     [char] / [char] * cc-prep-at?  [char] / [char] / cc-prep-at? or if,
       put-count cc-pp-put-mode !
@@ -1520,7 +1520,7 @@ variable cc-pp-param-count
       cc-pp-param? dup 0< if,
         drop cc-prep-ident-addr @ cc-prep-ident-len @ cc-pp-emit-bytes
       else,
-        [lit] 1 cc-prep-emit-byte  cc-prep-emit-byte
+        1 cc-prep-emit-byte  cc-prep-emit-byte
       then,
     else,
       cc-prep-peek cc-prep-emit-byte  cc-prep-advance
@@ -1535,10 +1535,10 @@ variable cc-pp-param-count
     2dup < if,
       1- c@ dup bl = swap tab = or
     else,
-      drop [lit] 0
+      drop 0
     then,
   while,
-    [lit] 1 cc-pp-out-pos -!
+    1 cc-pp-out-pos -!
   repeat, ;
 
 \ cc-prep-handle-define ( -- )  pos is just past "define".  `NAME(` with no
@@ -1555,7 +1555,7 @@ variable cc-pp-param-count
     cc-pp-read-params
     cc-pp-param-count @
   else,
-    [lit] 0 cc-pp-param-count !  true
+    0 cc-pp-param-count !  true
   then,
   >r                                               ( na nu ; R: saved-scratch params )
   cc-prep-skip-blanks
@@ -1575,7 +1575,7 @@ variable cc-pp-param-count
     cc-prep-ident-addr @ cc-prep-ident-len @ cc-macro-find
     dup 0< 0=
   while,
-    [lit] 0 swap cc-macro-name-len cell[] !
+    0 swap cc-macro-name-len cell[] !
   repeat,
   drop ;
 
@@ -1599,17 +1599,17 @@ create cc-prep-name-error    s, error
     cc-prep-read-ident
     cc-pp-cond-directive if, cc-prep-skip-to-eol exit, then,
     cc-pp-skipping? 0= if,
-      cc-prep-name-include [lit] 7 cc-prep-ident= if,
+      cc-prep-name-include 7 cc-prep-ident= if,
         cc-prep-handle-include cc-prep-skip-to-eol exit,
       then,
-      cc-prep-name-define [lit] 6 cc-prep-ident= if,
+      cc-prep-name-define 6 cc-prep-ident= if,
         cc-prep-handle-define cc-prep-skip-to-eol exit,
       then,
-      cc-prep-name-undef [lit] 5 cc-prep-ident= if,
+      cc-prep-name-undef 5 cc-prep-ident= if,
         cc-prep-handle-undef cc-prep-skip-to-eol exit,
       then,
-      cc-prep-name-error [lit] 5 cc-prep-ident= if,
-        [lit] 40 cc-die
+      cc-prep-name-error 5 cc-prep-ident= if,
+        40 cc-die
       then,
     then,
   then,
@@ -1627,26 +1627,26 @@ create cc-prep-name-error    s, error
 
 : cc-preprocess
   cc-src-init
-  [lit] 0 cc-macro-count !  cc-macro-hash-reset
-  [lit] 0 cc-macro-pool-pos !
-  [lit] 0 cc-prep-inc-depth !
-  [lit] 0 cc-pp-cond-depth !
-  [lit] 0 cc-pp-sink-depth !
-  [lit] 0 cc-pp-pending-nl !
-  [lit] 0 cc-pp-in-if !
+  0 cc-macro-count !  cc-macro-hash-reset
+  0 cc-macro-pool-pos !
+  0 cc-prep-inc-depth !
+  0 cc-pp-cond-depth !
+  0 cc-pp-sink-depth !
+  0 cc-pp-pending-nl !
+  0 cc-pp-in-if !
   cc-pp-scratch cc-pp-scratch-top !
-  cc-src-buf cc-pp-out !  [lit] 0 cc-pp-out-pos !
-  cc-src-cap cc-pp-out-cap !  [lit] 36 cc-pp-out-code !
+  cc-src-buf cc-pp-out !  0 cc-pp-out-pos !
+  cc-src-cap cc-pp-out-cap !  36 cc-pp-out-code !
   cc-pp-flags-init
-  [lit] 0 cc-prep-inc-top !
+  0 cc-prep-inc-top !
   cc-prep-source-path cc-prep-source-len @ cc-prep-file-paths cc-prep-copy-path
   cc-prep-source-len @ cc-prep-file-lens !
   cc-in-buf cc-prep-src-addr !
   cc-in-len @ cc-prep-src-len !
-  [lit] 0 cc-prep-src-pos !
+  0 cc-prep-src-pos !
   true cc-prep-in-file !
   cc-pp-scan
-  cc-pp-cond-depth @ if, [lit] 39 cc-die then,
+  cc-pp-cond-depth @ if, 39 cc-die then,
   cc-pp-out-pos @ cc-src-len !
-  [lit] 0 cc-src-pos !
-  [lit] 1 cc-src-line ! ;
+  0 cc-src-pos !
+  1 cc-src-line ! ;

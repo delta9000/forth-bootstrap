@@ -20,33 +20,33 @@
 \ Scope markers stored in cc-scope-stack (push records the current sym-count;
 \ pop restores it, discarding all symbols added since the matching push).
 \
-\ Depends on 010-lib.fth (constant, variable, create, allot, [lit], if,/then,,
+\ Depends on 010-lib.fth (constant, variable, create, allot, if,/then,,
 \   0=, 1+, !, @, +!, -!, drop, swap, >r, r@, r>, cell[]), 020-cc-arena.fth
 \   (cc-die, cc-check-cap) and 030-cc-io.fth (cc-name-find).
 
-[lit] 8192 constant cc-sym-cap
+8192 constant cc-sym-cap
 
-create cc-sym-name-addr  cc-sym-cap [lit] 8 * allot
-create cc-sym-name-len   cc-sym-cap [lit] 8 * allot
-create cc-sym-kind       cc-sym-cap [lit] 8 * allot
-create cc-sym-type       cc-sym-cap [lit] 8 * allot
-create cc-sym-val        cc-sym-cap [lit] 8 * allot
-create cc-sym-extra      cc-sym-cap [lit] 8 * allot
-create cc-sym-extra2     cc-sym-cap [lit] 8 * allot
-create cc-sym-desc        cc-sym-cap [lit] 8 * allot
-create cc-sym-inner       cc-sym-cap [lit] 8 * allot
+create cc-sym-name-addr  cc-sym-cap 8 * allot
+create cc-sym-name-len   cc-sym-cap 8 * allot
+create cc-sym-kind       cc-sym-cap 8 * allot
+create cc-sym-type       cc-sym-cap 8 * allot
+create cc-sym-val        cc-sym-cap 8 * allot
+create cc-sym-extra      cc-sym-cap 8 * allot
+create cc-sym-extra2     cc-sym-cap 8 * allot
+create cc-sym-desc        cc-sym-cap 8 * allot
+create cc-sym-inner       cc-sym-cap 8 * allot
 \ Qualification provenance is separate from the encoded C type.
-create cc-sym-qualified cc-sym-cap [lit] 8 * allot
+create cc-sym-qualified cc-sym-cap 8 * allot
 variable cc-qualified-fields
 \ A field's qualifier set (110's cc-qualifier-bit) lives in a list of
 \ { next, record, set } nodes; the newest node for a record wins.
 : cc-field-qualified ( record -- set )
   cc-qualified-fields @ begin, dup while,
-    2dup [lit] 8 + @ = if, nip [lit] 16 + @ exit, then, @
-  repeat, 2drop [lit] 0 ;
+    2dup 8 + @ = if, nip 16 + @ exit, then, @
+  repeat, 2drop 0 ;
 : cc-field-set-qualified ( set record -- )
   over if,
-    [lit] 24 cc-alloc dup >r [lit] 8 + ! r@ [lit] 16 + !
+    24 cc-alloc dup >r 8 + ! r@ 16 + !
     cc-qualified-fields @ r@ ! r> cc-qualified-fields !
   else, 2drop then, ;
 variable cc-sym-count
@@ -56,8 +56,8 @@ variable cc-sym-count
 \ than the id of the newest live symbol there (0 for none), and
 \ cc-sym-hnext links each symbol to the next older one in its bucket (-1
 \ at the end).  cc-scope-pop unlinks what it discards.
-create cc-sym-bucket  cc-name-buckets [lit] 8 * allot
-create cc-sym-hnext   cc-sym-cap [lit] 8 * allot
+create cc-sym-bucket  cc-name-buckets 8 * allot
+create cc-sym-hnext   cc-sym-cap 8 * allot
 
 \ cc-sym-bucket-of ( id -- addr )  The bucket of symbol id's name.
 : cc-sym-bucket-of
@@ -78,17 +78,17 @@ create cc-sym-hnext   cc-sym-cap [lit] 8 * allot
 : cc-sym-unlink
   dup cc-sym-hnext cell[] @ 1+  swap cc-sym-bucket-of ! ;
 
-[lit] 64 constant cc-scope-cap
-create cc-scope-stack  cc-scope-cap [lit] 8 * allot
+64 constant cc-scope-cap
+create cc-scope-stack  cc-scope-cap 8 * allot
 variable cc-scope-depth
 
 \ Symbol kinds.
-[lit] 0 constant sk-global
-[lit] 1 constant sk-local
-[lit] 2 constant sk-func
-[lit] 3 constant sk-struct
-[lit] 4 constant sk-enum
-[lit] 5 constant sk-typedef
+0 constant sk-global
+1 constant sk-local
+2 constant sk-func
+3 constant sk-struct
+4 constant sk-enum
+5 constant sk-typedef
 
 \ ===========================================================================
 \ Add / lookup
@@ -100,7 +100,7 @@ variable cc-scope-depth
 \ Stores fields by parking the new id on the return stack so each store
 \ has a fresh copy to compute the slot address.
 : cc-sym-add
-  cc-sym-count @ 1+ cc-sym-cap [lit] 60 cc-check-cap
+  cc-sym-count @ 1+ cc-sym-cap 60 cc-check-cap
   cc-sym-count @                                 ( a u k t v id )
   >r                                              \ R: id
   r@ cc-sym-val       cell[] !                   \ store val
@@ -111,12 +111,12 @@ variable cc-scope-depth
   r@ cc-sym-link                                 \ file it under its hash
   \ Extra is reused across scope pops; zero it on every add so callers don't
   \ inherit a stale value (sk-local array-len, sk-func fixup-list, etc.).
-  [lit] 0 r@ cc-sym-extra  cell[] !
-  [lit] 0 r@ cc-sym-extra2 cell[] !
-  [lit] 0 r@ cc-sym-desc cell[] !
-  [lit] 0 r@ cc-sym-inner cell[] !
-  [lit] 0 r@ cc-sym-qualified cell[] !
-  [lit] 1 cc-sym-count +!
+  0 r@ cc-sym-extra  cell[] !
+  0 r@ cc-sym-extra2 cell[] !
+  0 r@ cc-sym-desc cell[] !
+  0 r@ cc-sym-inner cell[] !
+  0 r@ cc-sym-qualified cell[] !
+  1 cc-sym-count +!
   r> ;
 
 \ cc-sym-find ( name-addr name-len -- id-or-neg1 )
@@ -174,18 +174,18 @@ variable cc-scope-depth
 \ cc-scope-push ( -- )  Mark the current sym-count as a scope boundary.
 \ Dies with code 61 past cc-scope-cap nested scopes.
 : cc-scope-push
-  cc-scope-depth @ 1+ cc-scope-cap [lit] 61 cc-check-cap
+  cc-scope-depth @ 1+ cc-scope-cap 61 cc-check-cap
   cc-sym-count @
   cc-scope-depth @ cc-scope-stack cell[] !
-  [lit] 1 cc-scope-depth +! ;
+  1 cc-scope-depth +! ;
 
 \ cc-scope-pop ( -- )  Discard any symbols added since the matching push;
 \ pops the marker off cc-scope-stack.  A pop with no push to match is a
 \ parser bug: die with code 62.
 : cc-scope-pop
-  cc-scope-depth @ 0= if, [lit] 62 cc-die then,
-  [lit] 1 cc-scope-depth -!
+  cc-scope-depth @ 0= if, 62 cc-die then,
+  1 cc-scope-depth -!
   cc-scope-depth @ cc-scope-stack cell[] @       ( mark )
   begin, cc-sym-count @ over > while,
-    [lit] 1 cc-sym-count -!  cc-sym-count @ cc-sym-unlink
+    1 cc-sym-count -!  cc-sym-count @ cc-sym-unlink
   repeat, drop ;

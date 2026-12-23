@@ -17,7 +17,7 @@ defer cc-parse-type-name
 defer cc-native-decl-fwd
 \ A function's frame is sized after its body and patched into the prologue.
 variable cc-native-return-type
-[lit] 131072 constant cc-native-frame-limit        \ slots in one function's frame
+131072 constant cc-native-frame-limit              \ slots in one function's frame
 
 variable cc-main-vaddr                            \ vaddr where main starts
 variable cc-call-main-patch                       \ file-offset of rel32 to patch
@@ -29,7 +29,7 @@ variable cc-fn-local-count                        \ # locals in current function
 : cc-fn-add-slots
   dup cc-fn-local-count @ +
   cc-native-frame-limit
-  [lit] 162 cc-check-cap
+  162 cc-check-cap
   cc-fn-local-count +! ;
 
 \ ===========================================================================
@@ -44,10 +44,10 @@ variable cc-fn-local-count                        \ # locals in current function
   cc-next-token-keep
   tok-kind @ tk-kw <> if,
     drop
-    [lit] 140 cc-die
+    140 cc-die
   then,
   tok-kw-id @ <> if,
-    [lit] 141 cc-die
+    141 cc-die
   then, ;
 
 \ cc-expect-punct-c ( char -- )  Consume one token; abort if not that punct.
@@ -55,17 +55,17 @@ variable cc-fn-local-count                        \ # locals in current function
   cc-next-token-keep
   tok-kind @ tk-punct <> if,
     drop
-    [lit] 142 cc-die
+    142 cc-die
   then,
   tok-num @ <> if,
-    [lit] 143 cc-die
+    143 cc-die
   then, ;
 
 \ cc-expect-ident ( -- )  Consume one token; abort if not tk-ident.
 : cc-expect-ident
   cc-next-token-keep
   tok-kind @ tk-ident <> if,
-    [lit] 144 cc-die
+    144 cc-die
   then, ;
 
 \ ===========================================================================
@@ -80,11 +80,11 @@ create cc-main-name-bytes  s, main
 
 \ cc-is-main? ( name-addr name-len -- f )  -1 if (addr, len) names "main".
 : cc-is-main?                                     ( addr len -- f )
-  dup [lit] 4 = if,
+  dup 4 = if,
     drop                                          ( addr )
-    cc-main-name-bytes swap [lit] 4 bytes-eq
+    cc-main-name-bytes swap 4 bytes-eq
   else,
-    drop drop [lit] 0
+    drop drop 0
   then, ;
 
 \ cc-finalize-globals ( -- )  After the entire program has been parsed and
@@ -102,19 +102,19 @@ create cc-main-name-bytes  s, main
 : cc-finalize-globals
   cc-here-vaddr cc-globals-base-vaddr !
   \ Append cc-globals-pos bytes from cc-globals-buf to cc-out-buf.
-  [lit] 0
+  0
   begin, dup cc-globals-pos @ < while,
     dup cc-globals-buf + c@ cc-emit-byte
     1+
   repeat, drop
   \ Align the bss, if there is one.
   cc-bss-pos @ if,
-    begin, cc-out-pos @ [lit] 7 and while, [lit] 0 cc-emit-byte repeat,
+    begin, cc-out-pos @ 7 and while, 0 cc-emit-byte repeat,
   then,
   cc-here-vaddr cc-bss-base-vaddr !
   cc-bss-pos @ cc-bss-size !
   \ Patch each fixup.  i walks 0..cc-gfixup-count-1.
-  [lit] 0
+  0
   begin, dup cc-gfixup-count @ < while,
     dup cc-gfixup-slot     cell[] @                \ slot
     dup cc-bss-flag < if,
@@ -132,7 +132,7 @@ create cc-main-name-bytes  s, main
 \       = main_vaddr - (cc-base-vaddr + cc-call-main-patch + 4)
 : cc-patch-call-main
   cc-main-vaddr @
-  cc-base-vaddr cc-call-main-patch @ + [lit] 4 + -
+  cc-base-vaddr cc-call-main-patch @ + 4 + -
   cc-call-main-patch @
   cc-out-patch-4le ;
 
@@ -142,18 +142,18 @@ create cc-main-name-bytes  s, main
 \ instruction) or load address 0.  Die 206 instead.  Then die 207 if there
 \ is no main for the entry stub to call.
 : cc-check-fns-defined
-  [lit] 0                                         ( id )
+  0                                               ( id )
   begin, dup cc-sym-count @ < while,
     dup cc-sym-kind-of sk-func = if,
       dup cc-sym-call-fixups @  over cc-sym-addr-fixups @  or if,
         dup cc-sym-name-addr cell[] @ over cc-sym-name-len cell[] @ cc-err-write
-        cc-die-end [lit] 1 cc-err-write
-        [lit] 206 cc-die
+        cc-die-end 1 cc-err-write
+        206 cc-die
       then,
     then,
     1+
   repeat, drop
-  cc-main-vaddr @ 0= if, [lit] 207 cc-die then, ;
+  cc-main-vaddr @ 0= if, 207 cc-die then, ;
 
 \ ===========================================================================
 \ Statement parsing
@@ -173,9 +173,9 @@ create cc-main-name-bytes  s, main
 \ set: const 1, volatile 2, restrict 4.  The compiler records sets, not
 \ a yes/no flag, so `const` and `volatile` rows stay distinct types.
 : cc-qualifier-bit
-  tok-kw-id @ kw-const = if, [lit] 1 exit, then,
-  tok-kw-id @ kw-volatile = if, [lit] 2 exit, then,
-  [lit] 4 ;
+  tok-kw-id @ kw-const = if, 1 exit, then,
+  tok-kw-id @ kw-volatile = if, 2 exit, then,
+  4 ;
 
 \ cc-skip-qualifiers ( -- )  Read past any qualifiers; the first token that
 \ isn't one is left pending.
@@ -195,7 +195,7 @@ variable cc-type-name-qualified
 \ qualifier may follow each '*' (`char * const msg`).  Leaves the first
 \ other token pending for the caller.
 : cc-count-stars                                  ( -- depth )
-  [lit] 0
+  0
   begin,
     cc-next-token-keep
     tok-kind @ tk-punct = tok-num @ [char] * = and
@@ -217,8 +217,8 @@ variable cc-decl-static
 variable cc-decl-extern
 
 : cc-skip-storage-quals
-  [lit] 0 cc-prefix-qualified !
-  [lit] 0 cc-decl-static ! [lit] 0 cc-decl-extern !
+  0 cc-prefix-qualified !
+  0 cc-decl-static ! 0 cc-decl-extern !
   begin,
     cc-next-token-keep
     cc-qualifier? if,
@@ -250,12 +250,12 @@ variable cc-decl-extern
 \ (the opening '(' has just been consumed).  Tokens are consumed one at
 \ a time via cc-next-token-keep so cc-tok-pending is left clear at exit.
 : cc-skip-fnptr-params
-  [lit] 1
+  1
   begin,
-    dup [lit] 0 >
+    dup 0 >
   while,
     cc-next-token-keep
-    tok-kind @ tk-eof = if, [lit] 184 cc-die then,
+    tok-kind @ tk-eof = if, 184 cc-die then,
     tok-kind @ tk-punct = if,
       tok-num @ lparen = if, 1+ then,
       tok-num @ [char] ) = if, 1- then,
@@ -295,7 +295,7 @@ variable cc-cast-desc                              \ struct TAG's descriptor, or
 : cc-try-cast
   cc-next-token-keep
   cc-type-start? 0= if,
-    cc-putback-token [lit] 0 exit,
+    cc-putback-token 0 exit,
   then,
   cc-parse-type-name >r                            ( ; R: ty )
   [char] ) cc-expect-punct-c
@@ -339,7 +339,7 @@ variable cc-loop-switch-depth
 \ cc-emit-switch-unwind ( n -- )  Emit n `pop edi:esi` instructions.
 : cc-emit-switch-unwind                           ( n -- )
   begin,
-    dup [lit] 0 >
+    dup 0 >
   while,
     cc-emit-pop-edi:esi
     1-

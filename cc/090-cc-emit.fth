@@ -78,7 +78,7 @@
 \ rel32 = current cc-out-pos - (patch-offset + 4).
 : cc-patch-rel32-to-here
   cc-out-pos @                                    ( patch-off target-off )
-  over [lit] 4 + -                                ( patch-off rel32 )
+  over 4 + -                                      ( patch-off rel32 )
   swap cc-out-patch-4le ;
 
 \ cc-emit-call-eax ( -- )  Call the function whose address is in eax.
@@ -90,10 +90,10 @@
 \ 100-cc-expr.fth (loaded before 112-cc-stmt.fth) can reference it from the
 \ forward-function-rvalue path in cc-parse-primary.
 : cc-add-fixup-to-list                            ( off var -- )
-  [lit] 16 cc-alloc                               ( off var node )
+  16 cc-alloc                                     ( off var node )
   >r                                              ( off var ; R: node )
   swap r@ !                                       ( var ; R: node )
-  dup @ r@ [lit] 8 + !                            ( var ; R: node )
+  dup @ r@ 8 + !                                  ( var ; R: node )
   r> swap ! ;                                     ( -- )
 
 \ ===========================================================================
@@ -107,10 +107,10 @@
 
 : cc-emit-string-bytes                            ( src-addr src-len -- )
   begin,
-    dup [lit] 0 >
+    dup 0 >
   while,
     over c@ backslash = if,
-      dup [lit] 2 >= if,
+      dup 2 >= if,
         \ Have at least one more byte for the escape.
         over 1+ cc-decode-escape                  ( src len byte n )
         swap cc-emit-byte 1+                      ( src len k )
@@ -155,19 +155,19 @@
 \   3. For each fixup, compute the slot's vaddr and patch the placeholder
 \      imm32 in cc-out-buf at the recorded patch-offset.
 
-[lit] 65536 constant cc-globals-cap                \ data area: 64 KiB
+65536 constant cc-globals-cap                      \ data area: 64 KiB
 create cc-globals-buf  cc-globals-cap allot
 variable cc-globals-pos
 
-[lit] 268435456 constant cc-bss-cap                \ bss: 256 MiB
+268435456 constant cc-bss-cap                      \ bss: 256 MiB
 variable cc-bss-pos
-[lit] 1099511627776 constant cc-bss-flag           \ 2^40: "this slot is in the bss"
+1099511627776 constant cc-bss-flag                 \ 2^40: "this slot is in the bss"
 
 \ Capacity for deferred global-vaddr fixups (each use of a global's name
 \ is one).
-[lit] 16384 constant cc-gfixup-cap
-create cc-gfixup-out-pos cc-gfixup-cap [lit] 8 * allot
-create cc-gfixup-slot cc-gfixup-cap [lit] 8 * allot
+16384 constant cc-gfixup-cap
+create cc-gfixup-out-pos cc-gfixup-cap 8 * allot
+create cc-gfixup-slot cc-gfixup-cap 8 * allot
 variable cc-gfixup-count
 
 variable cc-globals-base-vaddr                   \ set by cc-finalize-globals
@@ -175,15 +175,15 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 
 \ cc-globals-init ( -- )  Reset globals + fixup state at the start of compile.
 : cc-globals-init
-  [lit] 0 cc-globals-pos !
-  [lit] 0 cc-bss-pos !
-  [lit] 0 cc-gfixup-count !
-  [lit] 0 cc-globals-base-vaddr !
+  0 cc-globals-pos !
+  0 cc-bss-pos !
+  0 cc-gfixup-count !
+  0 cc-globals-base-vaddr !
   \ Zero the globals buffer so uninitialized globals are guaranteed zero
   \ even if a previous run left bytes in there.  Loop walks i = 0..cap-1.
-  [lit] 0
+  0
   begin, dup cc-globals-cap < while,
-    [lit] 0 over cc-globals-buf + c!
+    0 over cc-globals-buf + c!
     1+
   repeat, drop ;
 
@@ -191,7 +191,7 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ area; return the offset of the first reserved byte.  Dies with 80 if
 \ cc-globals-buf would overflow.
 : cc-globals-alloc                                 ( bytes -- slot )
-  dup cc-globals-pos @ + cc-globals-cap [lit] 80 cc-check-cap
+  dup cc-globals-pos @ + cc-globals-cap 80 cc-check-cap
   cc-globals-pos @                                 ( bytes slot )
   swap                                              ( slot bytes )
   cc-globals-pos +! ;
@@ -199,20 +199,20 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ cc-bss-alloc ( bytes -- slot )  Reserve `bytes` zeroed bytes in the bss;
 \ return the slot (cc-bss-flag + offset).  Dies with 82 past cc-bss-cap.
 : cc-bss-alloc                                     ( bytes -- slot )
-  dup cc-bss-pos @ + cc-bss-cap [lit] 82 cc-check-cap
+  dup cc-bss-pos @ + cc-bss-cap 82 cc-check-cap
   cc-bss-pos @ cc-bss-flag +                       ( bytes slot )
   swap cc-bss-pos +! ;
 
 \ cc-gfixup-add ( patch-offset slot -- )  Record a deferred global-vaddr fixup.
 \ Indexes its two parallel arrays with cell[] (010-lib.fth).
 : cc-gfixup-add                                    ( patch-off slot -- )
-  cc-gfixup-count @ 1+ cc-gfixup-cap [lit] 81 cc-check-cap
+  cc-gfixup-count @ 1+ cc-gfixup-cap 81 cc-check-cap
   cc-gfixup-count @                                 ( patch-off slot i )
   >r                                                \ park i on rstack
   r@ cc-gfixup-slot     cell[] !                   \ store slot
   r@ cc-gfixup-out-pos  cell[] !                   \ store patch-off
   r> drop
-  [lit] 1 cc-gfixup-count +! ;
+  1 cc-gfixup-count +! ;
 
 \ ===========================================================================
 \ Extending the low half
@@ -250,13 +250,13 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ four bytes of v, then v divided by 2^32.
 : cc-emit-mov-edx:eax-imm64
   x{ b8 } dup cc-emit-4le                         \ mov eax, imm32
-  x{ ba } [lit] 4294967296 / cc-emit-4le ;        \ mov edx, imm32
+  x{ ba } 4294967296 / cc-emit-4le ;              \ mov edx, imm32
 
 \ cc-emit-mov-edx:eax-int ( v -- )  Load an integer literal by the shorter
 \ of the two.  Literals are never negative (a leading `-` is unary minus), so
 \ one unsigned division finds those that fit a signed 32-bit immediate.
 : cc-emit-mov-edx:eax-int
-  dup [lit] 2147483648 / if,
+  dup 2147483648 / if,
     cc-emit-mov-edx:eax-imm64
   else,
     cc-emit-mov-edx:eax-imm32
@@ -266,7 +266,7 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ an address not known yet.  An address is 4 bytes; patch-offset is where they
 \ go (cc-out-patch-address).
 : cc-emit-mov-edx:eax-address-placeholder
-  x{ b8 } cc-out-pos @ [lit] 0 cc-emit-4le        \ mov eax, imm32
+  x{ b8 } cc-out-pos @ 0 cc-emit-4le              \ mov eax, imm32
   x{ 31 d2 } ;                                    \ xor edx, edx
 
 \ cc-out-patch-address ( vaddr offset -- )  Fill in such a placeholder.
@@ -311,8 +311,8 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ way; any other switches to mod=10 (modrm8 + 0x40) and a disp32.  The
 \ range test adds 128 and divides, unsigned, by 256.
 : cc-emit-half-ea
-  >r swap 1+ [lit] 8 * -                          ( disp ; R: modrm8 )
-  dup [lit] 128 + [lit] 256 / if,
+  >r swap 1+ 8 * -                                ( disp ; R: modrm8 )
+  dup 128 + 256 / if,
     r> $40 + cc-emit-byte
     cc-emit-4le
   else,
@@ -322,12 +322,12 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 
 : cc-emit-load-local                              ( slot -- )
   dup
-  x{ 8b } [lit] 0 $45 cc-emit-half-ea             \ mov eax, dword [ebp+disp]
-  x{ 8b } [lit] 4 $55 cc-emit-half-ea ;           \ mov edx, dword [ebp+disp+4]
+  x{ 8b } 0 $45 cc-emit-half-ea                   \ mov eax, dword [ebp+disp]
+  x{ 8b } 4 $55 cc-emit-half-ea ;                 \ mov edx, dword [ebp+disp+4]
 
 \ The address of a local.  A pointer is 4 bytes, so its high half is 0.
 : cc-emit-lea-edx:eax-local                       ( slot -- )
-  x{ 8d } [lit] 0 $45 cc-emit-half-ea             \ lea eax, [ebp+disp]
+  x{ 8d } 0 $45 cc-emit-half-ea                   \ lea eax, [ebp+disp]
   x{ 31 d2 } ;                                    \ xor edx, edx
 
 \ ===========================================================================
@@ -348,19 +348,19 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 
 \ cc-emit-load-typed-via-eax ( ty -- )  The pair := *(T *)eax, extended.
 : cc-emit-load-typed-via-eax
-  dup ty-size [lit] 1 = if,
+  dup ty-size 1 = if,
     x{ 0f }
     dup ty-unsigned? if, $b6 else, $be then, cc-emit-byte
     x{ 00 }                                       \ movzx/movsx eax, byte [eax]
     ty-unsigned? cc-emit-extend-eax exit,
   then,
-  dup ty-size [lit] 2 = if,
+  dup ty-size 2 = if,
     x{ 0f }
     dup ty-unsigned? if, $b7 else, $bf then, cc-emit-byte
     x{ 00 }                                       \ movzx/movsx eax, word [eax]
     ty-unsigned? cc-emit-extend-eax exit,
   then,
-  dup ty-size [lit] 4 = if,
+  dup ty-size 4 = if,
     x{ 8b 00 }                                    \ mov eax, dword [eax]
     ty-unsigned? cc-emit-extend-eax exit,
   then,
@@ -369,11 +369,11 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ cc-emit-store-typed-via-ecx ( ty -- )  *(T *)ecx := the pair, as wide as T.
 : cc-emit-store-typed-via-ecx
   ty-size
-  dup [lit] 1 = if, drop cc-emit-store-byte-via-ecx exit, then,
-  dup [lit] 2 = if,
+  dup 1 = if, drop cc-emit-store-byte-via-ecx exit, then,
+  dup 2 = if,
     drop x{ 66 89 01 } exit,                      \ mov word [ecx], ax
   then,
-  [lit] 4 = if,
+  4 = if,
     x{ 89 01 }                                    \ mov dword [ecx], eax
   else, cc-emit-store-via-ecx then, ;
 
@@ -388,38 +388,38 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ cc-emit-convert-edx:eax ( ty -- )  Truncate the pair to T and extend it
 \ again.  An 8-byte type needs nothing.
 : cc-emit-convert-edx:eax
-  dup ty-size [lit] 1 = if,
+  dup ty-size 1 = if,
     x{ 0f }
     dup ty-unsigned? if, $b6 else, $be then, cc-emit-byte
     x{ c0 }                                       \ movzx/movsx eax, al
     ty-unsigned? cc-emit-extend-eax exit,
   then,
-  dup ty-size [lit] 2 = if,
+  dup ty-size 2 = if,
     x{ 0f }
     dup ty-unsigned? if, $b7 else, $bf then, cc-emit-byte
     x{ c0 }                                       \ movzx/movsx eax, ax
     ty-unsigned? cc-emit-extend-eax exit,
   then,
-  dup ty-size [lit] 4 = if,
+  dup ty-size 4 = if,
     ty-unsigned? cc-emit-extend-eax exit,
   then,
   drop ;
 
 \ cc-emit-convert-ebx:ecx ( ty -- )  Same conversion for the right operand.
 : cc-emit-convert-ebx:ecx
-  dup ty-size [lit] 1 = if,
+  dup ty-size 1 = if,
     x{ 0f }
     dup ty-unsigned? if, $b6 else, $be then, cc-emit-byte
     x{ c9 }                                       \ movzx/movsx ecx, cl
     ty-unsigned? cc-emit-extend-ecx exit,
   then,
-  dup ty-size [lit] 2 = if,
+  dup ty-size 2 = if,
     x{ 0f }
     dup ty-unsigned? if, $b7 else, $bf then, cc-emit-byte
     x{ c9 }                                       \ movzx/movsx ecx, cx
     ty-unsigned? cc-emit-extend-ecx exit,
   then,
-  dup ty-size [lit] 4 = if,
+  dup ty-size 4 = if,
     ty-unsigned? cc-emit-extend-ecx exit,
   then,
   drop ;
@@ -518,8 +518,8 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
   x{ 99 } ;                                       \ cdq
 
 : cc-emit-scale-eax                               ( bytes -- )
-  dup [lit] 1 = if, drop exit, then,
-  dup [lit] 8 = if, drop cc-emit-shl-eax-3 exit, then,
+  dup 1 = if, drop exit, then,
+  dup 8 = if, drop cc-emit-shl-eax-3 exit, then,
   x{ 69 c0 } cc-emit-4le                          \ imul eax, eax, imm32
   x{ 99 } ;                                       \ cdq
 
@@ -675,7 +675,7 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
 \ cc-emit-global-ref ( slot -- )  The pair := the global's address, through
 \ a placeholder that cc-finalize-globals (110) patches.
 : cc-emit-global-ref
-  x{ b8 } cc-out-pos @ [lit] 0 cc-emit-4le        \ mov eax, imm32
+  x{ b8 } cc-out-pos @ 0 cc-emit-4le              \ mov eax, imm32
   swap cc-gfixup-add
   x{ 31 d2 } ;                                    \ xor edx, edx
 
@@ -693,22 +693,22 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
   r> x{ 89 84 24 } cc-emit-4le ;                  \ mov dword [esp+off2], eax
 : cc-native-swap-args
   2dup cc-native-swap-halves
-  [lit] 4 + swap [lit] 4 + swap cc-native-swap-halves ;
+  4 + swap 4 + swap cc-native-swap-halves ;
 
 : cc-native-drop-args                             ( n -- )
   dup if,
-    x{ 81 c4 } [lit] 8 * cc-emit-4le              \ add esp, n*8
+    x{ 81 c4 } 8 * cc-emit-4le                    \ add esp, n*8
   else, drop then, ;
 
 \ The function address pushed before a call's n arguments, for call eax.
 : cc-native-load-call-target                      ( n -- )
-  x{ 8b 84 24 } [lit] 8 * cc-emit-4le ;           \ mov eax, dword [esp+n*8]
+  x{ 8b 84 24 } 8 * cc-emit-4le ;                 \ mov eax, dword [esp+n*8]
 
 \ cc-emit-exit-125 ( -- )  exit (125): where a compiled program ends up if
 \ it reaches a division the compiler has no code for (100-cc-expr.fth).
 : cc-emit-exit-125
-  x{ b8 } [lit] 1 cc-emit-4le                     \ mov eax, 1  (exit)
-  x{ bb } [lit] 125 cc-emit-4le                   \ mov ebx, 125
+  x{ b8 } 1 cc-emit-4le                           \ mov eax, 1  (exit)
+  x{ bb } 125 cc-emit-4le                         \ mov ebx, 125
   x{ cd 80 } ;                                    \ int 0x80
 
 \ cc-emit-rep-count ( n -- )  ecx := n, the byte count of the rep movsb or

@@ -21,7 +21,7 @@
 #
 # How a code is found.  The layers are read as Forth tokens, with `\` and
 # `( ... )` comments dropped, so a call split over two lines still counts:
-#   1. `C W` (or `[lit] C W`, before the library interpreter took over),
+#   1. `C W`,
 #      where W is a word that dies with its last argument:
 #      cc-die and cc-check-cap themselves, the wrappers that hand their code
 #      to one of them (cc-workspace-map, cc-read-all), and the library's
@@ -53,9 +53,9 @@ forwarding=(
   "forth/020-cc-arena.fth|die ;"                           # cc-die: the exit itself
   "forth/020-cc-arena.fth|>r > if, r> cc-die then,"        # cc-check-cap
   "cc/030-cc-io.fth|cc-ra-n @ 1+ cc-ra-cap @ cc-ra-code @ cc-check-cap   \\ full: die"
-  "cc/030-cc-io.fth|>r dup [lit] 0 <= if, r@ cc-die then,"      # cc-workspace-round
-  "cc/030-cc-io.fth|dup [lit] 9223372036854771712 > if, r@ cc-die then,"
-  "cc/030-cc-io.fth|dup [lit] 0 <= if, r@ cc-die then, r> drop ;"   # cc-workspace-map
+  "cc/030-cc-io.fth|>r dup 0 <= if, r@ cc-die then,"      # cc-workspace-round
+  "cc/030-cc-io.fth|dup 9223372036854771712 > if, r@ cc-die then,"
+  "cc/030-cc-io.fth|dup 0 <= if, r@ cc-die then, r> drop ;"   # cc-workspace-map
   "cc/040-cc-prep.fth|cc-pp-out-pos @ 1+ cc-pp-out-cap @ cc-pp-out-code @ cc-check-cap"  # cc-prep-emit-byte
 )
 
@@ -84,8 +84,8 @@ todo=(
 # ---------------------------------------------------------------------------
 
 # scan: one line per finding, from the layers as Forth tokens.
-#   LIT <code> <file>:<line>            [lit] code then a die word
-#   IND <code> <file>:<line> <word>     [lit] code then a sink-code store
+#   LIT <code> <file>:<line>            literal code then a die word
+#   IND <code> <file>:<line> <word>     literal code then a sink-code store
 #   FWD <file>|<line text>              die word without a literal code
 scan() {
     awk -v diewords="$die_words" '

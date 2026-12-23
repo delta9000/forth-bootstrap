@@ -14,7 +14,7 @@
 \ calls to the seed's words, which do the 64-bit work in 32-bit steps.
 \
 \ Depends on forth/010-lib.fth: constant, variable, create, allot, s,,
-\ char, [lit], if,/then,, begin,/until,, swap, dup, over, nip, drop, >r, r>,
+\ char, if,/then,, begin,/until,, swap, dup, over, nip, drop, >r, r>,
 \ +, -, /, *, >, !, @, ptr@, c!, c,, write, die, native!, brk-alloc.
 
 \ ----- The compiler's arithmetic in machine code -----
@@ -444,7 +444,7 @@ cc-arena-cap cc-arena-limit !
 : cc-arena-map ( bytes -- )
   dup cc-arena-limit !
   brk-alloc
-  dup 0= if, [lit] 10 cc-die then,
+  dup 0= if, 10 cc-die then,
   dup cc-arena-start ! cc-arena-ptr ! ;
 
 \ ----- cc-alloc -----
@@ -463,5 +463,5 @@ cc-arena-cap cc-arena-limit !
 : cc-alloc                                       ( n -- addr )
   7 + 8 / 8 *                                    \ align up to 8 bytes
   cc-arena-ptr @ swap over +                     ( old-top new-top )
-  dup cc-arena-start @ -  cc-arena-limit @ [lit] 10 cc-check-cap
+  dup cc-arena-start @ -  cc-arena-limit @ 10 cc-check-cap
   cc-arena-ptr ! ;                               ( -- old-top )

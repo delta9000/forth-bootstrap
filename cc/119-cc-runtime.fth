@@ -16,7 +16,7 @@
 create cc-native-name-syscall s, __native_syscall
 
 : cc-native-runtime
-  cc-native-name-syscall [lit] 16 ty-long [lit] 0 ty-make
+  cc-native-name-syscall 16 ty-long 0 ty-make
   sk-func swap cc-here-vaddr cc-sym-add drop
   x{ 55 }                                         \ push ebp
   x{ 8b 44 24 08 }                                \ mov eax, dword [esp+8]

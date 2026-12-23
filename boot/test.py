@@ -271,7 +271,9 @@ literal-hook @ default-literal = require
     # with a diagnostic before F, leaving the next job free to emit G.
     name = b"z" * 255
     limit = b": " + name + b" 69 ; " + name + b" emit 10 emit\n: " + name + b"z 70 ; 70 emit\n"
-    jobs = [("patch", patch), ("check", check), ("limit", limit), ("recover", b"71 emit 10 emit\n")]
+    # End a job in compile state. The next job must interpret again.
+    jobs = [("patch", patch), ("check", check), ("limit", limit), ("recover", b"71 emit 10 emit\n"),
+            ("partial", b": unfinished 72 emit"), ("after", b"73 emit 10 emit\n")]
     image = bytearray(prefix)
     for job, text in jobs:
         image += f"src {len(text)} /{job}.fth\n".encode() + text
@@ -280,12 +282,12 @@ literal-hook @ default-literal = require
     log = build.console(folder, "file=jobs.img,format=raw")
     # The console wraps the oversized token at 80 columns.
     diagnostic = b"\n".join([b"z" * 80] * 3 + [b"z" * 16 + b"?"])
-    outputs = [b"ABC", b"D", b"E\n" + diagnostic, b"G"]
+    outputs = [b"ABC", b"D", b"E\n" + diagnostic, b"G", b"missing ;", b"I"]
     expected = b"".join(f"src\n/{job}.fth\n/seed-forth\n/{job}.fth\n".encode() + value + b"\n"
                         for (job, _), value in zip(jobs, outputs))
     if expected + b"Build finished.\n" not in log:
         raise AssertionError(f"unexpected job results: {log[-600:]!r}")
-    print("jobs restored both redirects and the literal compiler, then recovered from a long name")
+    print("jobs restored both redirects and the literal compiler, then recovered from a long name and a missing ;")
 
 
 def main(folder):

@@ -52,7 +52,7 @@ variable cc-native-static-init                    \ restrict runtime lowering to
 
 : cc-check-static-init
   cc-native-static-init @ cc-expr-unevaluated @ 0= and if,
-    [lit] 219 cc-die
+    219 cc-die
   then, ;
 
 \ ===========================================================================
@@ -94,11 +94,11 @@ variable cc-native-static-init                    \ restrict runtime lowering to
 \ parsing the left side, and keeps them on the data stack while the right
 \ side's parse overwrites them.
 
-[lit] 0 constant lv-value
-[lit] 1 constant lv-local
-[lit] 2 constant lv-deref
-[lit] 3 constant lv-deref-byte
-[lit] 4 constant lv-temporary                     \ non-lvalue record or materialized member
+0 constant lv-value
+1 constant lv-local
+2 constant lv-deref
+3 constant lv-deref-byte
+4 constant lv-temporary                           \ non-lvalue record or materialized member
 
 variable cc-last-lvalue-kind                       \ lv-value .. lv-deref-byte
 variable cc-last-ident-slot
@@ -112,11 +112,11 @@ variable cc-last-expr-array-inner                  \ row width for a two-dimensi
 : cc-mark
   cc-last-lvalue-kind !
   cc-last-ident-slot !
-  [lit] 0 cc-last-expr-qualified !
-  [lit] 0 cc-last-struct-desc !
-  [lit] 0 cc-last-expr-type !
-  [lit] 0 cc-last-expr-array-len !
-  [lit] 0 cc-last-expr-array-inner ! ;
+  0 cc-last-expr-qualified !
+  0 cc-last-struct-desc !
+  0 cc-last-expr-type !
+  0 cc-last-expr-array-len !
+  0 cc-last-expr-array-inner ! ;
 
 \ cc-mark-not-lvalue ( -- )  edx:eax holds a plain value.
 : cc-mark-not-lvalue     true lv-value cc-mark ;
@@ -140,34 +140,34 @@ variable cc-last-expr-array-inner                  \ row width for a two-dimensi
 : cc-expr-symbol-desc                             ( id -- desc )
   dup cc-sym-type-of ty-base dup ty-struct = over ty-array = or swap ty-func = or if,
     cc-sym-struct-desc-of
-  else, drop [lit] 0 then, ;
+  else, drop 0 then, ;
 
 : cc-expr-type-size                               ( ty desc -- bytes )
   over ty-base ty-array = if,
     over ty-ptr if, drop ty-size else, nip cc-ad-size then, exit,
   then,
-  over ty-base ty-struct = over [lit] 0 <> and
-  [lit] 0 = if, drop ty-size exit, then,
+  over ty-base ty-struct = over 0 <> and
+  0 = if, drop ty-size exit, then,
   over ty-ptr if, drop ty-size else, nip cc-sd-total-size then, ;
 
 : cc-expr-pointee-type                            ( ty -- ty' )
-  dup ty-ptr if, [lit] 1 - then, ;
+  dup ty-ptr if, 1 - then, ;
 
 : cc-expr-pointee-size                            ( ty desc -- bytes )
   \ GNU C treats void-pointer arithmetic as byte arithmetic. Keep this
   \ separate from ty-size(void), which is also used by sizeof.
   over ty-base ty-void = if,
-    over ty-ptr [lit] 1 = if, 2drop [lit] 1 exit, then,
+    over ty-ptr 1 = if, 2drop 1 exit, then,
   then,
   swap cc-expr-pointee-type swap cc-expr-type-size ;
 
 : cc-mark-int-value                               ( -- )
   cc-mark-not-lvalue
-  ty-int [lit] 0 ty-make cc-last-expr-type ! ;
+  ty-int 0 ty-make cc-last-expr-type ! ;
 
 : cc-unary-type                                  ( ty -- promoted-ty )
   dup ty-ptr if, exit, then,
-  dup ty-size [lit] 4 < if, drop ty-int [lit] 0 ty-make then, ;
+  dup ty-size 4 < if, drop ty-int 0 ty-make then, ;
 
 : cc-mark-typed-value                             ( ty desc -- )
   cc-mark-not-lvalue
@@ -177,18 +177,18 @@ variable cc-last-expr-array-inner                  \ row width for a two-dimensi
   over ty-base ty-array = if,
     over ty-ptr 0= if,
       nip dup cc-ad-count >r dup cc-ad-inner >r
-      dup cc-ad-type [lit] 1 + swap cc-ad-desc cc-mark-typed-value
+      dup cc-ad-type 1 + swap cc-ad-desc cc-mark-typed-value
       r> cc-last-expr-array-inner ! r> cc-last-expr-array-len ! exit,
     then,
   then,
   over ty-base ty-func = if,
     over ty-ptr 0= if, cc-mark-typed-value exit, then,
   then,
-  over ty-base ty-struct = over [lit] 0 <> and
+  over ty-base ty-struct = over 0 <> and
   if,
     over ty-ptr 0= if, cc-mark-typed-value exit, then,
   then,
-  over ty-size [lit] 1 = cc-mark-deref
+  over ty-size 1 = cc-mark-deref
   cc-last-struct-desc ! cc-last-expr-type ! ;
 
 \ cc-emit-materialize ( -- )  If edx:eax holds an address not yet loaded, load
@@ -227,7 +227,7 @@ variable cc-ff-result-record
   cc-ff-needle-addr    !
   \ Loop i = 0..field-count-1.
   cc-ff-desc @ cc-sd-field-count                    ( count )
-  [lit] 0                                            ( count i )
+  0                                                  ( count i )
   begin,
     over over >                                      ( count i count>i? )
   while,
@@ -248,7 +248,7 @@ variable cc-ff-result-record
     drop                                            ( count i )
     1+                                              ( count i+1 )
   repeat,
-  [lit] 90 cc-die ;
+  90 cc-die ;
 
 \ ===========================================================================
 \ Function calls: `NAME ( args )`.  cc-parse-primary calls cc-parse-call
@@ -259,34 +259,34 @@ variable cc-ff-result-record
 \ rel32 = target_vaddr - (callsite_after_E8 + 4) = target - (callsite_vaddr+5)
 \ where callsite_vaddr = cc-here-vaddr at the moment of E8.
 : cc-emit-call-vaddr
-  [lit] 232 cc-emit-byte                          \ E8 opcode
+  232 cc-emit-byte                                \ E8 opcode
   \ At this point cc-out-pos@ points at the rel32 slot's first byte.
   \ rel32 = target - (cc-here-vaddr + 4)
-  cc-here-vaddr [lit] 4 + -                       ( rel32 )
+  cc-here-vaddr 4 + -                             ( rel32 )
   cc-emit-4le ;
 
 : cc-native-reverse-args                         ( n -- )
-  [lit] 0
-  begin, over [lit] 2 / over > while,
-    dup [lit] 8 * >r
-    over 1- over - [lit] 8 * r> swap cc-native-swap-args
+  0
+  begin, over 2 / over > while,
+    dup 8 * >r
+    over 1- over - 8 * r> swap cc-native-swap-args
     1+
   repeat, 2drop ;
 
 : cc-native-parse-args                           ( -- n )
-  [lit] 0
+  0
   cc-next-token-keep
   [char] ) cc-tok-punct? if, exit, then,
   cc-putback-token
   begin,
     cc-parse-assign-fwd cc-emit-materialize
     cc-last-expr-type @ dup ty-base ty-struct = swap ty-ptr 0= and if,
-      [lit] 212 cc-die
+      212 cc-die
     then,
     cc-emit-push-edx:eax 1+
     cc-next-token-keep [char] , cc-tok-punct? 0=
   until,
-  [char] ) cc-tok-punct? 0= if, [lit] 121 cc-die then,
+  [char] ) cc-tok-punct? 0= if, 121 cc-die then,
   dup cc-native-reverse-args ;
 
 : cc-parse-call                           ( id -- )
@@ -303,7 +303,7 @@ variable cc-ff-result-record
     1+ cc-native-drop-args
   else,
     cc-native-parse-args >r
-    dup cc-sym-val-of [lit] 0 = if,
+    dup cc-sym-val-of 0 = if,
       cc-emit-call-rel32-placeholder
       cc-expr-unevaluated @ if,
         2drop
@@ -320,11 +320,11 @@ variable cc-ff-result-record
   cc-native-parse-args
   dup cc-native-load-call-target cc-emit-call-eax
   1+ cc-native-drop-args
-  ty-int [lit] 0 ty-make [lit] 0 cc-mark-typed-value ;
+  ty-int 0 ty-make 0 cc-mark-typed-value ;
 
 : cc-native-call-result ( id -- ty desc )
   dup cc-sym-kind-of sk-func = if, dup cc-sym-type-of
-  else, ty-int [lit] 0 ty-make then,
+  else, ty-int 0 ty-make then,
   swap cc-expr-symbol-desc ;
 
 \ ===========================================================================
@@ -353,12 +353,12 @@ variable cc-ff-result-record
   cc-out-pos @ >r
   begin,
     tok-str-addr @ tok-str-len @ cc-emit-string-bytes
-    [lit] 1 cc-out-pos -!
+    1 cc-out-pos -!
     cc-next-token-keep
     tok-kind @ tk-str <>
   until,
   cc-putback-token
-  [lit] 0 cc-emit-byte
+  0 cc-emit-byte
   cc-out-pos @ r> - cc-last-expr-array-len !
   cc-patch-rel32-to-here
   cc-emit-mov-edx:eax-imm64 ;
@@ -373,7 +373,7 @@ variable cc-ff-result-record
 \ `common_recursion(expression)` (where `expression` is forward-declared)
 \ loads 0 into edx:eax and crashes at the indirect call.
 : cc-parse-func-ref
-  dup cc-sym-val-of [lit] 0 = if,
+  dup cc-sym-val-of 0 = if,
     cc-emit-mov-edx:eax-address-placeholder       ( id patch-off )
     cc-expr-unevaluated @ if,
       2drop
@@ -384,7 +384,7 @@ variable cc-ff-result-record
   else,
     cc-sym-val-of cc-emit-mov-edx:eax-imm64
   then,
-  ty-func [lit] 1 ty-make [lit] 0 cc-mark-typed-value ;
+  ty-func 1 ty-make 0 cc-mark-typed-value ;
 
 \ cc-parse-global-ref ( id -- )  A file-scope global.  Emit mov eax,
 \ <vaddr-placeholder> with a deferred fixup.  Scalar globals are
@@ -400,7 +400,7 @@ variable cc-ff-result-record
   dup cc-sym-type-of
   over cc-expr-symbol-desc
   rot cc-sym-array-len-of dup if,                ( ty desc n )
-    >r swap [lit] 1 + swap cc-mark-typed-value
+    >r swap 1 + swap cc-mark-typed-value
     r> cc-last-expr-array-len !
   else,
     drop cc-mark-typed-deref
@@ -417,11 +417,11 @@ variable cc-ff-result-record
   dup cc-sym-array-inner-of >r
   dup cc-sym-array-len-of
   over cc-sym-type-of ty-base ty-struct =
-  over [lit] 0 <> or if,                        ( id n )
-    over cc-sym-type-of ty-ptr 0= over [lit] 0 <> or if,
+  over 0 <> or if,                              ( id n )
+    over cc-sym-type-of ty-ptr 0= over 0 <> or if,
       >r dup cc-sym-val-of cc-emit-lea-edx:eax-local
       dup cc-sym-type-of swap cc-expr-symbol-desc
-      r@ if, swap [lit] 1 + swap then,
+      r@ if, swap 1 + swap then,
       cc-mark-typed-value
       r> cc-last-expr-array-len !
       r> cc-last-expr-array-inner ! r> cc-last-expr-qualified ! exit,
@@ -441,7 +441,7 @@ variable cc-ff-result-record
   tok-str-addr @ tok-str-len @ cc-sym-find        ( id | -1 )
   dup 0< if,
     drop
-    [lit] 93 cc-die
+    93 cc-die
   then,
   \ Enum constants resolve to their integer value (mov edx:eax, imm32).
   \ Handle this BEFORE the suffix peek so RED, GREEN etc. work in any
@@ -457,7 +457,7 @@ variable cc-ff-result-record
     dup cc-native-call-result swap >r >r
     cc-parse-call
     r> r> swap cc-mark-typed-value
-    [lit] 0 cc-last-expr-qualified ! exit,
+    0 cc-last-expr-qualified ! exit,
   then,
   \ A plain reference.  Put back the peeked token.
   cc-putback-token
@@ -465,7 +465,7 @@ variable cc-ff-result-record
   dup cc-sym-kind-of sk-global = if, cc-parse-global-ref exit, then,
   dup cc-sym-kind-of sk-local  = if, cc-parse-local-ref  exit, then,
   drop
-  [lit] 95 cc-die ;
+  95 cc-die ;
 
 \ cc-parse-paren ( -- )  '(' expr ')'.  Parentheses only group: the inner
 \ expression's lvalue kind, slot, type and struct descriptor are left as
@@ -474,7 +474,7 @@ variable cc-ff-result-record
   cc-parse-comma-fwd
   cc-next-token-keep
   [char] ) cc-tok-punct? 0= if,
-    [lit] 96 cc-die
+    96 cc-die
   then, ;
 
 \ cc-parse-operand ( -- )  Read one token and compile the operand it starts:
@@ -487,20 +487,20 @@ variable cc-ff-result-record
   then,
   tok-kind @ tk-chr = if,
     \ Character literal — value is in tok-num just like a number.
-    ty-int [lit] 0 ty-make cc-last-expr-type !
+    ty-int 0 ty-make cc-last-expr-type !
     tok-num @ cc-emit-mov-edx:eax-imm32 exit,
   then,
   tok-kind @ tk-str   = if,
     \ A string literal is a char*: "abc"[1] is one byte.
     cc-parse-string-literal
-    ty-char [lit] 1 ty-make cc-last-expr-type ! exit,
+    ty-char 1 ty-make cc-last-expr-type ! exit,
   then,
   tok-kind @ tk-ident = if, cc-parse-ident          exit, then,
   lparen cc-tok-punct? if,
     cc-try-cast-fwd if, exit, then,              \ '(' TYPE ')' operand
     cc-parse-paren exit,
   then,
-  [lit] 97 cc-die ;
+  97 cc-die ;
 
 variable cc-change-qualified
 variable cc-change-type
@@ -512,7 +512,7 @@ variable cc-change-delta
 : cc-change-value
   cc-change-type @ ty-ptr if,
     cc-change-type @ cc-change-desc @ cc-expr-pointee-size
-  else, [lit] 1 then,
+  else, 1 then,
   cc-change-delta @ * cc-emit-add-edx:eax-imm32
   \ The sum has the promoted type; converting it, not truncating it, lets a
   \ _Bool's b++ and b-- produce 1 and !b as C requires.
@@ -528,7 +528,7 @@ variable cc-change-delta
   cc-last-lvalue-kind @ lv-local = if,
     cc-last-ident-slot @ cc-emit-lea-edx:eax-local
   else,
-    cc-deref-pending? 0= if, [lit] 113 cc-die then,
+    cc-deref-pending? 0= if, 113 cc-die then,
   then,
   cc-emit-push-edx:eax
   cc-change-type @ cc-emit-load-typed-via-eax
@@ -545,7 +545,7 @@ variable cc-change-delta
 \ edx:eax keeps the old value, which is not an lvalue but keeps the operand's
 \ type, so `*s++` on a char* loads one byte.
 : cc-parse-postfix-inc-dec
-  pt-plus-plus = if, [lit] 1 else, [lit] 0 [lit] 1 - then,
+  pt-plus-plus = if, 1 else, 0 1 - then,
   true cc-native-inc-dec ;
 
 : cc-parse-postfix-index
@@ -562,7 +562,7 @@ variable cc-change-delta
   cc-emit-scale-eax
   cc-emit-pop-ebx:ecx cc-emit-add-edx:eax-ebx:ecx
   cc-next-token-keep
-  [char] ] cc-tok-punct? 0= if, [lit] 99 cc-die then,
+  [char] ] cc-tok-punct? 0= if, 99 cc-die then,
   r@ if,
     cc-mark-typed-value
     r> cc-last-expr-array-len !
@@ -574,8 +574,8 @@ variable cc-change-delta
 \ cc-parse-postfix-field ( op -- )  '.' or '->' followed by a field name.
 : cc-parse-postfix-field
   dup [char] . = cc-last-lvalue-kind @ lv-temporary = and >r
-  cc-last-struct-desc @ [lit] 0 = if,
-    [lit] 100 cc-die
+  cc-last-struct-desc @ 0 = if,
+    100 cc-die
   then,
   \ '->': edx:eax must hold the pointer's value.  A struct-pointer local is
   \ already loaded (lv-local, materialize is a no-op); a struct-pointer
@@ -587,7 +587,7 @@ variable cc-change-delta
   then,
   cc-next-token-keep
   tok-kind @ tk-ident <> if,
-    [lit] 101 cc-die
+    101 cc-die
   then,
   tok-str-addr @ tok-str-len @ cc-last-struct-desc @
   cc-find-field                                   ( offset )
@@ -595,9 +595,9 @@ variable cc-change-delta
   cc-last-expr-qualified @ >r
   cc-ff-result-type @ cc-ff-result-desc @
   cc-ff-result-array @ if,
-    swap [lit] 1 + swap cc-mark-typed-value
+    swap 1 + swap cc-mark-typed-value
     cc-ff-result-array @ cc-last-expr-array-len !
-    [lit] 0 cc-last-expr-array-inner !
+    0 cc-last-expr-array-inner !
   else, cc-mark-typed-deref then,
   cc-ff-result-record @ cc-field-qualified r> or cc-last-expr-qualified !
   \ A scalar member of a non-lvalue record is a value too. Arrays retain
@@ -687,10 +687,10 @@ variable cc-change-delta
       begin, [char] [ cc-tok-punct? while,
         cc-parse-const-fwd *
         cc-next-token-keep
-        [char] ] cc-tok-punct? 0= if, [lit] 110 cc-die then,
+        [char] ] cc-tok-punct? 0= if, 110 cc-die then,
         cc-next-token-keep
       repeat,
-      [char] ) cc-tok-punct? 0= if, [lit] 110 cc-die then,
+      [char] ) cc-tok-punct? 0= if, 110 cc-die then,
     else,
       \ `(expr)` is only the primary of a unary operand: postfix operators
       \ after it still apply, so `sizeof (a)[0]` is sizeof ((a)[0]).
@@ -706,7 +706,7 @@ variable cc-change-delta
 
 : cc-parse-sizeof
   cc-native-sizeof cc-emit-mov-edx:eax-int
-  ty-ulong [lit] 0 ty-make [lit] 0 cc-mark-typed-value ;
+  ty-ulong 0 ty-make 0 cc-mark-typed-value ;
 
 \ cc-parse-prefix-inc-dec ( delta -- )  delta = 1 (for ++) else dec.
 \ Called with the '++' / '--' punct ALREADY consumed.  The operand is
@@ -715,11 +715,11 @@ variable cc-change-delta
 \ an lvalue; it keeps the operand's type.
 : cc-parse-prefix-inc-dec                         ( delta -- )
   cc-parse-unary-fwd
-  0= if, [lit] 0 [lit] 1 - else, [lit] 1 then,
-  [lit] 0 cc-native-inc-dec ;
+  0= if, 0 1 - else, 1 then,
+  0 cc-native-inc-dec ;
 
 : cc-array-address ( type descriptor count inner -- type descriptor )
-  2drop swap [lit] 1 + swap ;
+  2drop swap 1 + swap ;
 
 : cc-parse-unary
   cc-next-token-keep
@@ -730,22 +730,22 @@ variable cc-change-delta
   then,
   [char] & cc-tok-punct? if,
     cc-parse-unary
-    cc-last-lvalue-kind @ lv-temporary = if, [lit] 116 cc-die then,
+    cc-last-lvalue-kind @ lv-temporary = if, 116 cc-die then,
     cc-last-lvalue-kind @ lv-local = if,
       cc-last-ident-slot @ cc-emit-lea-edx:eax-local
     else,
-      cc-deref-pending? cc-last-struct-desc @ [lit] 0 <> or
-      cc-last-expr-array-len @ [lit] 0 <> or
+      cc-deref-pending? cc-last-struct-desc @ 0 <> or
+      cc-last-expr-array-len @ 0 <> or
       cc-last-expr-type @ ty-base ty-func = or
-      0= if, [lit] 116 cc-die then,
+      0= if, 116 cc-die then,
     then,
     cc-last-expr-array-len @ if,
       cc-last-expr-type @ cc-last-struct-desc @
       cc-last-expr-array-len @ cc-last-expr-array-inner @ cc-array-address
     else,
       cc-last-expr-type @
-      dup ty-func [lit] 1 ty-make = cc-last-lvalue-kind @ lv-value = and
-      0= if, [lit] 1 + then, cc-last-struct-desc @
+      dup ty-func 1 ty-make = cc-last-lvalue-kind @ lv-value = and
+      0= if, 1 + then, cc-last-struct-desc @
     then,
     cc-last-expr-qualified @ >r cc-mark-typed-value
     r> cc-last-expr-qualified ! exit,
@@ -762,8 +762,8 @@ variable cc-change-delta
   then,
   \ Prefix '++' / '--'.  Bump the operand in place, leave the new value in
   \ edx:eax.  cc-parse-prefix-inc-dec takes 1 for ++, anything else for --.
-  pt-plus-plus   cc-tok-punct? if, [lit] 1 cc-parse-prefix-inc-dec exit, then,
-  pt-minus-minus cc-tok-punct? if, [lit] 0 cc-parse-prefix-inc-dec exit, then,
+  pt-plus-plus   cc-tok-punct? if, 1 cc-parse-prefix-inc-dec exit, then,
+  pt-minus-minus cc-tok-punct? if, 0 cc-parse-prefix-inc-dec exit, then,
   \ '-', '!' and '~' parse their operand, materialize it, and emit one
   \ operation on edx:eax ('!' gives edx:eax := (edx:eax == 0)).
   [char] - cc-tok-punct? if,
@@ -780,7 +780,7 @@ variable cc-change-delta
     cc-parse-unary cc-emit-materialize
     cc-last-expr-type @ cc-unary-type
     cc-emit-not-edx:eax dup cc-emit-convert-edx:eax
-    [lit] 0 cc-mark-typed-value exit,
+    0 cc-mark-typed-value exit,
   then,
   [char] + cc-tok-punct? if,
     cc-parse-unary cc-emit-materialize
@@ -800,14 +800,14 @@ variable cc-change-delta
 \ seed's / is unsigned and it has no shift or xor, so the signed
 \ versions are built here.
 
-: cc-negate  [lit] 0 swap - ;                     ( n -- -n )
+: cc-negate  0 swap - ;                           ( n -- -n )
 : cc-invert  dup nand ;                           ( n -- ~n )
 : cc-xor     2dup or >r and cc-invert r> and ;     ( a b -- a^b )
 : cc-flag    0= 1+ ;                              \ ( f -- 1|0 ): C truth
 : cc-abs     dup 0< if, cc-negate then, ;         ( n -- |n| )
 
 \ cc-divisor ( b -- b )  Die with 124 if a constant divisor is 0.
-: cc-divisor  dup 0= if, [lit] 124 cc-die then, ;
+: cc-divisor  dup 0= if, 124 cc-die then, ;
 
 \ cc-div ( a b -- q )  Signed division, truncating toward zero like idiv.
 \ cc-mod ( a b -- r )  Its remainder, which takes the sign of a.
@@ -820,7 +820,7 @@ variable cc-change-delta
 
 \ cc-pow2 ( n -- 2^n )
 : cc-pow2
-  [lit] 1 swap
+  1 swap
   begin, dup while, swap dup + swap 1- repeat,
   drop ;
 \ cc-shl ( a n -- a<<n )   cc-sar ( a n -- a>>n ), the sign bit copied in.
@@ -859,21 +859,21 @@ variable cc-change-delta
 \ `+=` and the rest up by compound, so `a + b` and `a += b` share an
 \ emitter.  A row whose op is 0 ends the table.
 
-[lit] 1 constant level-mul                        \ * / %
-[lit] 2 constant level-add                        \ + -
-[lit] 3 constant level-shift                      \ << >>
-[lit] 4 constant level-rel                        \ < > <= >=
-[lit] 5 constant level-eq                         \ == !=
-[lit] 6 constant level-bit-and                    \ &
-[lit] 7 constant level-bit-xor                    \ ^
-[lit] 8 constant level-bit-or                     \ |
+1 constant level-mul                              \ * / %
+2 constant level-add                              \ + -
+3 constant level-shift                            \ << >>
+4 constant level-rel                              \ < > <= >=
+5 constant level-eq                               \ == !=
+6 constant level-bit-and                          \ &
+7 constant level-bit-xor                          \ ^
+8 constant level-bit-or                           \ |
 
-[lit]  0 constant bo-op                           \ byte offsets within a row
-[lit]  8 constant bo-compound
-[lit] 16 constant bo-level
-[lit] 24 constant bo-emitter
-[lit] 32 constant bo-eval
-[lit] 40 constant bo-size
+ 0 constant bo-op                                 \ byte offsets within a row
+ 8 constant bo-compound
+16 constant bo-level
+24 constant bo-emitter
+32 constant bo-eval
+40 constant bo-size
 
 \ cc-binop, ( op compound level "emitter" "evaluator" -- )  Lay down one
 \ row; the emitter's and the evaluator's names follow in the input.
@@ -888,16 +888,16 @@ char +      pt-plus-eq     level-add      cc-binop, cc-emit-add-edx:eax-ebx:ecx 
 char -      pt-minus-eq    level-add      cc-binop, cc-emit-sub-edx:eax-ebx:ecx   -
 pt-shl      pt-shl-eq      level-shift    cc-binop, cc-emit-shl-edx:eax-cl        cc-shl
 pt-shr      pt-shr-eq      level-shift    cc-binop, cc-emit-sar-edx:eax-cl        cc-sar   \ signed
-char <      [lit] 0        level-rel      cc-binop, cc-emit-cmp-lt                cc-lt
-char >      [lit] 0        level-rel      cc-binop, cc-emit-cmp-gt                cc-gt
-pt-le       [lit] 0        level-rel      cc-binop, cc-emit-cmp-le                cc-le
-pt-ge       [lit] 0        level-rel      cc-binop, cc-emit-cmp-ge                cc-ge
-pt-eq-eq    [lit] 0        level-eq       cc-binop, cc-emit-cmp-eq                cc-eq
-pt-bang-eq  [lit] 0        level-eq       cc-binop, cc-emit-cmp-ne                cc-ne
+char <      0        level-rel      cc-binop, cc-emit-cmp-lt                cc-lt
+char >      0        level-rel      cc-binop, cc-emit-cmp-gt                cc-gt
+pt-le       0        level-rel      cc-binop, cc-emit-cmp-le                cc-le
+pt-ge       0        level-rel      cc-binop, cc-emit-cmp-ge                cc-ge
+pt-eq-eq    0        level-eq       cc-binop, cc-emit-cmp-eq                cc-eq
+pt-bang-eq  0        level-eq       cc-binop, cc-emit-cmp-ne                cc-ne
 char &      pt-amp-eq      level-bit-and  cc-binop, cc-emit-and-edx:eax-ebx:ecx   and
 char ^      pt-caret-eq    level-bit-xor  cc-binop, cc-emit-xor-edx:eax-ebx:ecx   cc-xor
 char |      pt-pipe-eq     level-bit-or   cc-binop, cc-emit-or-edx:eax-ebx:ecx    or
-[lit] 0 ,                                         \ end of table
+0 ,                                               \ end of table
 
 \ cc-binop-row ( key field -- row | 0 )  The first row whose cell at byte
 \ offset field holds key, or 0 when no row does.
@@ -911,7 +911,7 @@ char |      pt-pipe-eq     level-bit-or   cc-binop, cc-emit-or-edx:eax-ebx:ecx  
     then,
     bo-size +
   repeat,
-  2drop r> drop [lit] 0 ;
+  2drop r> drop 0 ;
 
 \ cc-binop? ( level -- row | 0 )  Read the next token.  If it is one of
 \ this level's operators, answer its row; otherwise 0, and the caller
@@ -919,7 +919,7 @@ char |      pt-pipe-eq     level-bit-or   cc-binop, cc-emit-or-edx:eax-ebx:ecx  
 : cc-binop?
   cc-next-token-keep
   tok-kind @ tk-punct <> if,
-    drop [lit] 0 exit,                            \ not an operator at all
+    drop 0 exit,                                  \ not an operator at all
   then,
   tok-num @ bo-op cc-binop-row                    ( level row | level 0 )
   dup 0= if,
@@ -928,7 +928,7 @@ char |      pt-pipe-eq     level-bit-or   cc-binop, cc-emit-or-edx:eax-ebx:ecx  
   swap over bo-level + @ = if,                    ( row )
     exit,                                         \ ours: answer the row
   then,
-  drop [lit] 0 ;                                  \ another level's operator
+  drop 0 ;                                        \ another level's operator
 
 \ Native arithmetic preserves type information and applies pointer scaling.
 \ These temporary cells are only used after recursive operand parsing ends.
@@ -945,14 +945,14 @@ variable cc-expr-op-row
 
 : cc-expr-promote                                ( ty -- ty' )
   dup ty-ptr if, exit, then,
-  dup ty-size [lit] 4 < if, drop ty-int [lit] 0 ty-make then, ;
+  dup ty-size 4 < if, drop ty-int 0 ty-make then, ;
 
 \ Equal-size operands differ only in rank and signedness. Long long ranks
 \ above every other eight-byte kind, so either long long operand makes the
 \ result long long, unsigned when either operand is unsigned (C99 6.3.1.8).
 : cc-expr-long-long-common                       ( left right -- ty )
   ty-unsigned? swap ty-unsigned? or if, ty-ullong else, ty-llong then,
-  [lit] 0 ty-make ;
+  0 ty-make ;
 
 : cc-expr-common-type                            ( left right -- ty )
   cc-expr-promote swap cc-expr-promote swap
@@ -983,7 +983,7 @@ variable cc-expr-op-row
     cc-expr-left-type @ cc-expr-common @ = if,
       cc-expr-left-inner @
     else, cc-expr-right-inner @ then,
-  else, [lit] 0 then, ;
+  else, 0 then, ;
 
 : cc-expr-left-step
   cc-expr-left-type @ cc-expr-left-desc @ cc-expr-pointee-size
@@ -997,7 +997,7 @@ variable cc-expr-op-row
     cc-expr-left-type @ cc-expr-common @ = if,
       cc-expr-left-desc @
     else, cc-expr-right-desc @ then,
-  else, [lit] 0 then, ;
+  else, 0 then, ;
 
 \ cc-native-binop-emit ( -- )  Emit the operation of cc-expr-op-row on the
 \ common type in cc-expr-common; every / and %, and /= and %=, comes
@@ -1013,10 +1013,10 @@ variable cc-expr-op-row
 \               (tinycc/mes-libc-native.c's convention for missing
 \               floating point).
 : cc-native-binop-emit                           ( -- )
-  cc-expr-common @ ty-size [lit] 8 = if,
+  cc-expr-common @ ty-size 8 = if,
     cc-expr-op-row @ bo-op + @
     dup [char] / = swap [char] % = or if,
-      cc-expr-common @ ty-long-long? if, [lit] 131 cc-die then,
+      cc-expr-common @ ty-long-long? if, 131 cc-die then,
       cc-emit-exit-125 exit,
     then,
   then,
@@ -1032,6 +1032,15 @@ variable cc-expr-op-row
     drop
   then,
   cc-expr-op-row @ bo-emitter + @ execute ;
+
+\ Parsing the right operand reuses both the cc-last-* cells and edx:eax.
+\ Keep the left operand's type information on the Forth data stack and
+\ emit a push of its value onto the C program's stack.
+: cc-save-left                                   ( -- ty desc inner qualified )
+  cc-emit-materialize
+  cc-last-expr-type @ cc-last-struct-desc @
+  cc-last-expr-array-inner @ cc-last-expr-qualified @
+  cc-emit-push-edx:eax ;
 
 : cc-native-binop-apply          ( left-ty left-desc left-inner left-qualified row -- )
   cc-expr-op-row !
@@ -1049,7 +1058,7 @@ variable cc-expr-op-row
   cc-emit-mov-ebx:ecx-edx:eax cc-emit-pop-edx:eax
   cc-expr-op-row @ bo-op + @ [char] + = if,
     cc-expr-left-type @ ty-ptr 0=
-    cc-expr-right-type @ ty-ptr [lit] 0 <> and if,
+    cc-expr-right-type @ ty-ptr 0 <> and if,
       cc-expr-right-step cc-emit-scale-eax
     then,
   then,
@@ -1059,16 +1068,16 @@ variable cc-expr-op-row
   cc-expr-op-row @ bo-op + @ [char] - = if,
     cc-expr-left-type @ ty-ptr cc-expr-right-type @ ty-ptr and if,
       cc-expr-left-step
-      dup [lit] 1 <> if,
+      dup 1 <> if,
         cc-emit-push-edx:eax cc-emit-mov-edx:eax-int
         cc-emit-mov-ebx:ecx-edx:eax cc-emit-pop-edx:eax cc-emit-idiv-quotient
       else, drop then,
-      ty-long [lit] 0 ty-make cc-expr-common !
+      ty-long 0 ty-make cc-expr-common !
     then,
   then,
   cc-expr-op-row @ bo-level + @
   dup level-rel = swap level-eq = or if,
-    ty-int [lit] 0 ty-make cc-expr-common !
+    ty-int 0 ty-make cc-expr-common !
   then,
   cc-expr-common @ cc-emit-convert-edx:eax
   cc-expr-common @ cc-expr-common-desc cc-mark-typed-value
@@ -1087,12 +1096,9 @@ variable cc-expr-op-row
     level-mul cc-binop? dup                       ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-unary                                \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1107,12 +1113,9 @@ variable cc-expr-op-row
     level-add cc-binop? dup                       ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-mul                                  \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1129,12 +1132,9 @@ variable cc-expr-op-row
     level-shift cc-binop? dup                     ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-add                                  \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1149,12 +1149,9 @@ variable cc-expr-op-row
     level-rel cc-binop? dup                       ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-shift                                \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1169,12 +1166,9 @@ variable cc-expr-op-row
     level-eq cc-binop? dup                        ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-rel                                  \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1191,12 +1185,9 @@ variable cc-expr-op-row
     level-bit-and cc-binop? dup                   ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-eq                                   \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1211,12 +1202,9 @@ variable cc-expr-op-row
     level-bit-xor cc-binop? dup                   ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-bit-and                              \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1231,12 +1219,9 @@ variable cc-expr-op-row
     level-bit-or cc-binop? dup                    ( row row | 0 0 )
   while,
     >r                                            ( ; R: row )
-    cc-emit-materialize                           \ left must be a value
-    cc-last-expr-type @ cc-last-struct-desc @ cc-last-expr-array-inner @ cc-last-expr-qualified @
-    cc-emit-push-edx:eax                          \ save left
+    cc-save-left
     cc-parse-bit-xor                              \ edx:eax = right
-    r> cc-native-binop-apply
-                                                  \ edx:eax = left OP right
+    r> cc-native-binop-apply                      \ edx:eax = left OP right
   repeat,
   drop                                            \ cc-binop?'s 0
   cc-putback-token ;                              \ we read one too many
@@ -1278,14 +1263,14 @@ variable cc-expr-op-row
     cc-emit-materialize
     cc-emit-test-edx:eax
     cc-emit-jz-rel32-placeholder >r               \ R: f-LHS f-RHS
-    [lit] 1 cc-emit-mov-edx:eax-imm32
+    1 cc-emit-mov-edx:eax-imm32
     cc-emit-jmp-rel32-placeholder >r              \ R: f-LHS f-RHS f-end
     \ False-target lands here for both fixups.
     r> r>                                         ( f-end f-RHS ; R: f-LHS )
     cc-patch-rel32-to-here                        \ patch f-RHS
     r>                                            ( f-end f-LHS )
     cc-patch-rel32-to-here                        \ patch f-LHS
-    [lit] 0 cc-emit-mov-edx:eax-imm32
+    0 cc-emit-mov-edx:eax-imm32
     cc-patch-rel32-to-here                        \ patch f-end
     cc-mark-int-value
   repeat,
@@ -1304,14 +1289,14 @@ variable cc-expr-op-row
     cc-emit-materialize
     cc-emit-test-edx:eax
     cc-emit-jnz-rel32-placeholder >r              \ R: t-LHS t-RHS
-    [lit] 0 cc-emit-mov-edx:eax-imm32
+    0 cc-emit-mov-edx:eax-imm32
     cc-emit-jmp-rel32-placeholder >r              \ R: t-LHS t-RHS f-end
     \ True-target lands here for both fixups.
     r> r>                                         ( f-end t-RHS ; R: t-LHS )
     cc-patch-rel32-to-here
     r>                                            ( f-end t-LHS )
     cc-patch-rel32-to-here
-    [lit] 1 cc-emit-mov-edx:eax-imm32
+    1 cc-emit-mov-edx:eax-imm32
     cc-patch-rel32-to-here                        \ patch f-end
     cc-mark-int-value
   repeat,
@@ -1349,7 +1334,7 @@ variable cc-expr-op-row
     \ Expect ':' — inline check (cc-expect-punct-c lives in 110-cc-decl.fth).
     cc-next-token-keep
     tok-kind @ tk-punct <> tok-num @ [char] : <> or if,
-      [lit] 117 cc-die
+      117 cc-die
     then,
     \ Pop fixups: top of rstack is f-end, second is f-else.
     r> r>                                         ( f-end f-else )
@@ -1392,7 +1377,7 @@ variable cc-expr-op-row
     tok-num @ [char] = =
     tok-num @ bo-compound cc-binop-row 0= 0= or
   else,
-    [lit] 0
+    0
   then, ;
 
 variable cc-assign-qualified
@@ -1403,7 +1388,7 @@ variable cc-assign-op
 \ One native store path handles locals, globals, fields and dereferences.
 \ Snapshots live on the return stack across the recursive RHS parse.
 : cc-parse-native-assign                          ( kind slot -- )
-  over lv-temporary = if, [lit] 120 cc-die then,
+  over lv-temporary = if, 120 cc-die then,
   cc-check-static-init
   over lv-local = if,
     nip cc-emit-lea-edx:eax-local
@@ -1411,7 +1396,7 @@ variable cc-assign-op
     drop dup lv-deref = swap lv-deref-byte = or
     cc-last-expr-type @ ty-base ty-struct =
     cc-last-expr-type @ ty-ptr 0= and or
-    0= if, [lit] 120 cc-die then,
+    0= if, 120 cc-die then,
   then,
   cc-last-expr-qualified @ >r
   cc-last-expr-type @ >r cc-last-struct-desc @ >r tok-num @ >r
@@ -1425,12 +1410,12 @@ variable cc-assign-op
   r> cc-assign-qualified !
   cc-assign-type @ ty-base ty-struct = cc-assign-type @ ty-ptr 0= and if,
     cc-assign-op @ [char] = <> if,
-      [lit] 120 cc-die
+      120 cc-die
     then,
     cc-emit-mov-esi-eax
     cc-emit-pop-edx:eax cc-emit-push-edx:eax      \ esi = source; eax = destination
     cc-assign-type @ cc-assign-desc @ cc-expr-type-size cc-emit-rep-count
-    [lit] 243 cc-emit-byte [lit] 164 cc-emit-byte  \ rep movsb
+    243 cc-emit-byte 164 cc-emit-byte              \ rep movsb
     cc-emit-pop-edx:eax
     cc-assign-type @ cc-assign-desc @ cc-mark-typed-value
     cc-assign-qualified @ cc-last-expr-qualified ! exit,
@@ -1526,7 +1511,7 @@ variable cc-cx-comparison
   dup bo-op + @ cc-cx-op !
   dup bo-level + @ dup level-rel = swap level-eq = or cc-cx-comparison !
   cc-cx-skip @ if,
-    drop 2drop [lit] 0
+    drop 2drop 0
   else,
     cc-cx-comparison @ if,
       cc-cx-op @ [char] < = if, drop cc-cx-unsigned @ if, cc-cx-ult else, cc-cx-lt then, cc-flag else,
@@ -1545,12 +1530,12 @@ variable cc-cx-comparison
       else, bo-eval + @ execute then,
     then,
   then,
-  cc-cx-comparison @ if, [lit] 0 cc-cx-unsigned ! then, ;
+  cc-cx-comparison @ if, 0 cc-cx-unsigned ! then, ;
 
 \ cc-cx-operand ( -- v )  A number's suffix is checked by
 \ the same parser that types runtime literals (060), so #if 1LLL is 240.
 : cc-cx-operand
-  [lit] 0 cc-cx-unsigned !
+  0 cc-cx-unsigned !
   cc-next-token-keep
   tok-kind @ tk-num = if, cc-integer-literal-check then,
   tok-kind @ tk-num = if,
@@ -1561,19 +1546,19 @@ variable cc-cx-comparison
   then,
   tok-kind @ tk-chr = if, tok-num @ exit, then,
   tok-kind @ tk-ident = if,
-    cc-cx-pp @ if, [lit] 0 exit, then,
+    cc-cx-pp @ if, 0 exit, then,
     tok-str-addr @ tok-str-len @ cc-sym-find                ( id )
-    dup 0< 0= if, dup cc-sym-kind-of sk-enum = else, [lit] 0 then,
-    0= if, [lit] 125 cc-die then,
+    dup 0< 0= if, dup cc-sym-kind-of sk-enum = else, 0 then,
+    0= if, 125 cc-die then,
     cc-sym-val-of exit,
   then,
   lparen cc-tok-punct? if,
     cc-parse-const-fwd
     cc-next-token-keep
-    [char] ) cc-tok-punct? 0= if, [lit] 127 cc-die then,
+    [char] ) cc-tok-punct? 0= if, 127 cc-die then,
     exit,
   then,
-  [lit] 126 cc-die ;
+  126 cc-die ;
 
 \ cc-cx-unary ( -- v )  '-' '+' '!' '~' then an operand.
 : cc-cx-unary
@@ -1581,7 +1566,7 @@ variable cc-cx-comparison
   kw-sizeof cc-tok-kw? if, cc-native-sizeof exit, then,
   [char] - cc-tok-punct? if, cc-cx-unary cc-negate       exit, then,
   [char] + cc-tok-punct? if, cc-cx-unary                 exit, then,
-  [char] ! cc-tok-punct? if, cc-cx-unary 0= cc-flag [lit] 0 cc-cx-unsigned ! exit, then,
+  [char] ! cc-tok-punct? if, cc-cx-unary 0= cc-flag 0 cc-cx-unsigned ! exit, then,
   [char] ~ cc-tok-punct? if, cc-cx-unary cc-invert       exit, then,
   cc-putback-token
   cc-cx-operand ;
@@ -1601,7 +1586,7 @@ variable cc-cx-comparison
     cc-cx-typed? if, cc-cx-eval else,
     drop cc-cx-skip @ if,
       \ Still consume/check every operand, but do not execute a dead arm.
-      drop 2drop [lit] 0
+      drop 2drop 0
     else,
       bo-eval + @ execute
     then, then,                                    ( level v' )
@@ -1618,7 +1603,7 @@ variable cc-cx-comparison
     dup 0= if, true cc-cx-skip ! then,
     level-bit-or cc-cx-binary
     r> cc-cx-skip !
-    0= 0= swap 0= 0= and cc-flag [lit] 0 cc-cx-unsigned !
+    0= 0= swap 0= 0= and cc-flag 0 cc-cx-unsigned !
   repeat,
   cc-putback-token ;
 
@@ -1631,7 +1616,7 @@ variable cc-cx-comparison
     dup if, true cc-cx-skip ! then,
     cc-cx-and
     r> cc-cx-skip !
-    0= 0= swap 0= 0= or cc-flag [lit] 0 cc-cx-unsigned !
+    0= 0= swap 0= 0= or cc-flag 0 cc-cx-unsigned !
   repeat,
   cc-putback-token ;
 
@@ -1647,7 +1632,7 @@ variable cc-cx-comparison
     cc-cx-unsigned @ >r
     >r                                              ( c ; R: outer-skip a-u a )
     cc-next-token-keep
-    [char] : cc-tok-punct? 0= if, [lit] 128 cc-die then,
+    [char] : cc-tok-punct? 0= if, 128 cc-die then,
     dup if, true cc-cx-skip ! then,
     cc-parse-const                                  ( c b ; R: outer-skip a-u a )
     swap if, drop r> else, r> drop then,
@@ -1672,12 +1657,12 @@ create cc-cx-save  cc-lex-state-size allot
   cc-src-len @ >r
   over + cc-src-buf - cc-src-len !                  ( a )
   cc-src-buf - cc-src-pos !
-  [lit] 0 cc-tok-pending !
+  0 cc-tok-pending !
   true cc-cx-pp !
-  [lit] 0 cc-cx-skip !
+  0 cc-cx-skip !
   cc-parse-const
-  cc-next-token-keep  tok-kind @ tk-eof <> if, [lit] 129 cc-die then,
-  [lit] 0 cc-cx-pp !
+  cc-next-token-keep  tok-kind @ tk-eof <> if, 129 cc-die then,
+  0 cc-cx-pp !
   r> cc-src-len !
   cc-cx-save cc-lex-reset ;
 

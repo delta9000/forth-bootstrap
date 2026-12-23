@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/forth/host-words-check.sh -- the words forth/010-lib.fth
-# adds to the library: include, the end of an included file, and
+# adds to the library: include, the end of a file or of all input, and
 # brk-alloc's refusals.
 #
 #     tests/forth/host-words-check.sh      (from anywhere)
@@ -21,13 +21,24 @@ LIB=forth/010-lib.fth
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail() { echo "host-words-check: FAIL: $*" >&2; exit 1; }
-# expect WHAT STATUS OUTPUT JOB: run JOB; it must print OUTPUT and exit STATUS
+# Compare the whole line, including its newline, which $(...) would strip.
+# expect WHAT STATUS LINE JOB
 expect() {
-    local rc=0 out
-    out=$("$SEED" $LIB "$4") || rc=$?
-    [ "$rc" = "$2" ] && [ "$out" = "$3" ] || fail "$1: exit $rc and '$out', not exit $2 and '$3'"
+    local rc=0
+    "$SEED" "$LIB" "$4" > "$T/out" || rc=$?
+    [ "$rc" = "$2" ] || fail "$1: exit $rc, expected $2"
+    printf '%s\n' "$3" | diff -u - "$T/out" >&2 || fail "$1: unexpected output"
     echo "host-words-check: $1"
 }
+
+# A definition must be complete when the library runs out of input.
+# The very same fragment can end an included file if its caller finishes it.
+printf ': letter 65' > "$T/partial.fth"
+expect "an unfinished definition is fatal at end of input" 2 "missing ;" "$T/partial.fth"
+printf 'include %s\n; letter emit 10 emit\n' "$T/partial.fth" > "$T/split.fth"
+expect "a definition can continue after include" 0 "A" "$T/split.fth"
+printf ': letter 65 ; letter emit 10 emit' > "$T/complete.fth"
+expect "a complete job needs no final newline" 0 "A" "$T/complete.fth"
 
 # The end of an included file is a newline: a last token with nothing after
 # it does not join the includer's next token, and a comment on a last line

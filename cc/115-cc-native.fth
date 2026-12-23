@@ -14,29 +14,29 @@
   repeat, drop 2drop ;
 
 variable cc-nctx
-[lit] 232 constant cc-nctx-bytes
+232 constant cc-nctx-bytes
 : nc-ty     cc-nctx @ ;
-: nc-desc   cc-nctx @ [lit] 8 + ;
-: nc-name   cc-nctx @ [lit] 16 + ;
-: nc-nlen   cc-nctx @ [lit] 24 + ;
-: nc-array  cc-nctx @ [lit] 32 + ;
-: nc-inner  cc-nctx @ [lit] 40 + ;
-: nc-func   cc-nctx @ [lit] 48 + ;
-: nc-params cc-nctx @ [lit] 56 + ;
-: nc-td     cc-nctx @ [lit] 120 + ;
-: nc-static cc-nctx @ [lit] 128 + ;
-: nc-top    cc-nctx @ [lit] 136 + ;
-: nc-base   cc-nctx @ [lit] 144 + ;
-: nc-sdesc  cc-nctx @ [lit] 152 + ;
-: nc-id     cc-nctx @ [lit] 160 + ;
-: nc-slot   cc-nctx @ [lit] 168 + ;
-: nc-extern cc-nctx @ [lit] 176 + ;
-: nc-bound-mask cc-nctx @ [lit] 184 + ;
-: nc-base-array cc-nctx @ [lit] 192 + ;
-: nc-base-inner cc-nctx @ [lit] 200 + ;
-: nc-qualified cc-nctx @ [lit] 208 + ;
-: nc-base-qualified cc-nctx @ [lit] 216 + ;
-: nc-prefix-qualified cc-nctx @ [lit] 224 + ;
+: nc-desc   cc-nctx @ 8 + ;
+: nc-name   cc-nctx @ 16 + ;
+: nc-nlen   cc-nctx @ 24 + ;
+: nc-array  cc-nctx @ 32 + ;
+: nc-inner  cc-nctx @ 40 + ;
+: nc-func   cc-nctx @ 48 + ;
+: nc-params cc-nctx @ 56 + ;
+: nc-td     cc-nctx @ 120 + ;
+: nc-static cc-nctx @ 128 + ;
+: nc-top    cc-nctx @ 136 + ;
+: nc-base   cc-nctx @ 144 + ;
+: nc-sdesc  cc-nctx @ 152 + ;
+: nc-id     cc-nctx @ 160 + ;
+: nc-slot   cc-nctx @ 168 + ;
+: nc-extern cc-nctx @ 176 + ;
+: nc-bound-mask cc-nctx @ 184 + ;
+: nc-base-array cc-nctx @ 192 + ;
+: nc-base-inner cc-nctx @ 200 + ;
+: nc-qualified cc-nctx @ 208 + ;
+: nc-base-qualified cc-nctx @ 216 + ;
+: nc-prefix-qualified cc-nctx @ 224 + ;
 : cc-native-qual-note
   cc-nctx @ if, cc-qualifier-bit nc-qualified @ or nc-qualified ! then, ;
 ' cc-native-qual-note is cc-qual-note
@@ -44,27 +44,27 @@ variable cc-nctx
 \ bytes at a time.
 : cc-nzero
   begin, dup while,
-    over [lit] 0 swap c!
+    over 0 swap c!
     1- swap 1+ swap
   repeat,
   2drop ;
 : cc-ncontext
   cc-nctx-bytes cc-alloc dup cc-nctx ! cc-nctx-bytes cc-nzero ;
 : cc-nalign ( n alignment -- n' )
-  dup [lit] 0 <= if, drop [lit] 1 then,
+  dup 0 <= if, drop 1 then,
   dup >r 1- + r@ / r> * ;
 : cc-nsize ( ty desc -- n )
-  over ty-base ty-array = over [lit] 0 <> and if,
+  over ty-base ty-array = over 0 <> and if,
     over ty-ptr 0= if, nip cc-ad-size exit, then,
   then,
-  over ty-base ty-struct = [lit] 2 cc-npick ty-ptr 0= and if,
-    dup 0= if, [lit] 210 cc-die then, nip cc-sd-total-size
+  over ty-base ty-struct = 2 cc-npick ty-ptr 0= and if,
+    dup 0= if, 210 cc-die then, nip cc-sd-total-size
   else, drop ty-size then, ;
 : cc-nalignment ( ty desc -- n )
-  over ty-base ty-array = over [lit] 0 <> and if,
+  over ty-base ty-array = over 0 <> and if,
     over ty-ptr 0= if, nip cc-ad-align exit, then,
   then,
-  over ty-base ty-struct = [lit] 2 cc-npick ty-ptr 0= and if,
+  over ty-base ty-struct = 2 cc-npick ty-ptr 0= and if,
     nip cc-sd-align
   else, drop ty-align then, ;
 
@@ -103,25 +103,25 @@ defer cc-naggregate-fwd
   cc-next-token-keep
   tok-kind @ tk-ident = if, cc-next-token-keep then,
   [char] { cc-tok-punct? if,
-    [lit] 0
+    0
     begin,
       cc-next-token-keep
       [char] } cc-tok-punct? 0= while,
-      tok-kind @ tk-ident <> if, [lit] 190 cc-die then,
+      tok-kind @ tk-ident <> if, 190 cc-die then,
       tok-str-addr @ tok-str-len @ rot
       cc-next-token-keep
       [char] = cc-tok-punct? if, drop cc-parse-const else, cc-putback-token then,
-      dup >r sk-enum swap ty-int [lit] 0 ty-make swap cc-sym-add drop
+      dup >r sk-enum swap ty-int 0 ty-make swap cc-sym-add drop
       r> 1+
       cc-next-token-keep
       [char] , cc-tok-punct? 0= if,
-        [char] } cc-tok-punct? 0= if, [lit] 192 cc-die then,
+        [char] } cc-tok-punct? 0= if, 192 cc-die then,
         cc-putback-token
       then,
     repeat,
     drop
   else, cc-putback-token then,
-  ty-int [lit] 0 ty-make [lit] 0 ;                ( -- ty desc )
+  ty-int 0 ty-make 0 ;                            ( -- ty desc )
 
 
 \ C90 lets qualifiers and target specifiers appear between type keywords:
@@ -136,11 +136,11 @@ defer cc-naggregate-fwd
 \ Type keywords are counted per spelling: int .. signed use their keyword
 \ numbers 0-6 as slots; float, double and _Bool have named slots after them.
 \ The counts are not checked against each other: `int int` is accepted.
-[lit] 7 constant cc-nspec-float
-[lit] 8 constant cc-nspec-double
-[lit] 9 constant cc-nspec-bool
-[lit] 10 constant cc-nspec-slots
-create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
+7 constant cc-nspec-float
+8 constant cc-nspec-double
+9 constant cc-nspec-bool
+10 constant cc-nspec-slots
+create cc-nspec-counts cc-nspec-slots 8 * allot
 : cc-nspec-count ( slot -- n ) cc-nspec-counts cell[] @ ;
 : cc-nspec-keyword? ( -- flag )
   cc-tok-is-basic-type-kw? kw-float cc-tok-kw? or kw-double cc-tok-kw? or
@@ -167,7 +167,7 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
   kw-char cc-nspec-count if, ty-char exit, then,
   kw-short cc-nspec-count if, ty-short exit, then,
   kw-long cc-nspec-count if,
-    kw-long cc-nspec-count [lit] 1 > if,
+    kw-long cc-nspec-count 1 > if,
       ty-llong
     else, ty-long then, exit,
   then,
@@ -177,7 +177,7 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
 \ The current token is a base type. Return encoded type and descriptor.
 : cc-nbase-raw
   cc-nctx @ 0= if, cc-ncontext then,
-  [lit] 0 nc-base-array ! [lit] 0 nc-base-inner !
+  0 nc-base-array ! 0 nc-base-inner !
   cc-nbase-next-specifier
   kw-struct cc-tok-kw? kw-union cc-tok-kw? or if,
     cc-naggregate-fwd exit,
@@ -185,12 +185,12 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
   kw-enum cc-tok-kw? if, cc-nenum exit, then,
   tok-kind @ tk-ident = if,
     tok-str-addr @ tok-str-len @ cc-sym-find
-    dup 0< if, [lit] 194 cc-die then,
-    dup cc-sym-kind-of sk-typedef <> if, [lit] 195 cc-die then,
+    dup 0< if, 194 cc-die then,
+    dup cc-sym-kind-of sk-typedef <> if, 195 cc-die then,
     dup cc-sym-val-of swap cc-sym-struct-desc-of exit,
   then,
   \ Count every keyword first, so the spelling order cannot matter.
-  cc-nspec-counts cc-nspec-slots [lit] 8 * cc-nzero
+  cc-nspec-counts cc-nspec-slots 8 * cc-nzero
   begin,
     cc-nspec-note
     cc-next-token-keep cc-nbase-next-specifier
@@ -205,15 +205,15 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
     dup ty-llong = if, drop ty-ullong else,
     drop ty-uint then, then, then, then,
   then,
-  [lit] 0 ty-make [lit] 0 ;
+  0 ty-make 0 ;
  : cc-nbase
   cc-nctx @ 0= if, cc-ncontext then,
-  nc-prefix-qualified @ nc-qualified ! [lit] 0 nc-prefix-qualified !
+  nc-prefix-qualified @ nc-qualified ! 0 nc-prefix-qualified !
   cc-nbase-raw nc-qualified @ nc-base-qualified ! ;
 
 \ The optional ABI layer records function-pointer signatures at this seam.
 : cc-nfnptr ( extra-stars -- )
-  drop cc-skip-fnptr-params ty-func [lit] 1 ty-make nc-ty ! ;
+  drop cc-skip-fnptr-params ty-func 1 ty-make nc-ty ! ;
 
 \ A named declarator is the bootstrap default. Prototype parameters may
 \ opt into an abstract function-pointer declarator with no identifier.
@@ -228,12 +228,12 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
   [char] [ cc-tok-punct? if,
     cc-next-token-keep
     [char] ] cc-tok-punct? if, true nc-array ! else,
-      [lit] 1 nc-bound-mask !
+      1 nc-bound-mask !
       cc-putback-token cc-parse-const nc-array ! [char] ] cc-expect-punct-c
     then,
     cc-next-token-keep
     [char] [ cc-tok-punct? if,
-      [lit] 2 nc-bound-mask +!
+      2 nc-bound-mask +!
       cc-parse-const nc-inner ! [char] ] cc-expect-punct-c
       cc-next-token-keep
     then,
@@ -241,7 +241,7 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
 
 : cc-nfunction-suffix
   \ An array may contain pointers to functions, never functions themselves.
-  nc-array @ if, [lit] 238 cc-die then,
+  nc-array @ if, 238 cc-die then,
   true nc-func !
   nc-params cc-lex-mark
   cc-skip-fnptr-params
@@ -251,7 +251,7 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
 \ from (*f)() and (*f[N])() (a pointer or array of pointers to functions).
 \ Stars inside the group belong to the object only when no outer function
 \ suffix follows. General pointers to arrays still lack a representation.
-: cc-npointer-array drop [lit] 238 cc-die ;
+: cc-npointer-array drop 238 cc-die ;
 \ Parentheses around a starless direct declarator only group: (*(s[2]))()
 \ declares what (*s[2])() does.  The name and its array suffixes are read
 \ here; the outer group sees the token after the inner ')' as if it had
@@ -260,54 +260,54 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
   cc-next-token-keep
   lparen cc-tok-punct? 0= if, cc-putback-token cc-nfnptr-name exit, then,
   cc-next-token-keep
-  [char] * cc-tok-punct? if, [lit] 238 cc-die then,
-  tok-kind @ tk-ident <> if, [lit] 203 cc-die then,
+  [char] * cc-tok-punct? if, 238 cc-die then,
+  tok-kind @ tk-ident <> if, 203 cc-die then,
   tok-str-addr @ tok-str-len @ cc-sym-find
   dup 0< 0= if,
-    cc-sym-kind-of sk-typedef = if, [lit] 203 cc-die then,
+    cc-sym-kind-of sk-typedef = if, 203 cc-die then,
   else, drop then,
   tok-str-addr @ nc-name ! tok-str-len @ nc-nlen !
   cc-next-token-keep
   cc-narray-suffix
-  [char] ) cc-tok-punct? 0= if, [lit] 143 cc-die then,
+  [char] ) cc-tok-punct? 0= if, 143 cc-die then,
   cc-next-token-keep
-  [char] [ cc-tok-punct? nc-array @ and if, [lit] 238 cc-die then,
+  [char] [ cc-tok-punct? nc-array @ and if, 238 cc-die then,
   cc-putback-token ;
 : cc-ngrouped-declarator
   cc-count-stars >r
   cc-ngroup-name
   cc-next-token-keep
   lparen cc-tok-punct? if,
-    nc-nlen @ 0= if, [lit] 203 cc-die then,
+    nc-nlen @ 0= if, 203 cc-die then,
     r> nc-ty +!
     cc-nfunction-suffix
-    [char] ) cc-tok-punct? 0= if, [lit] 143 cc-die then,
+    [char] ) cc-tok-punct? 0= if, 143 cc-die then,
     cc-next-token-keep
-    lparen cc-tok-punct? [char] [ cc-tok-punct? or if, [lit] 238 cc-die then,
+    lparen cc-tok-punct? [char] [ cc-tok-punct? or if, 238 cc-die then,
     exit,
   then,
   cc-narray-suffix
   \ A later grouped pointer/function constructor cannot replace ranked
   \ element metadata. Keep that complex declarator outside this profile.
   nc-array @ nc-ty @ ty-base ty-array = and
-  nc-ty @ ty-ptr 0= and if, [lit] 238 cc-die then,
-  [char] ) cc-tok-punct? 0= if, [lit] 143 cc-die then,
+  nc-ty @ ty-ptr 0= and if, 238 cc-die then,
+  [char] ) cc-tok-punct? 0= if, 143 cc-die then,
   cc-next-token-keep
   lparen cc-tok-punct? if,
     r@ 0= if,
       r> drop
-      nc-array @ if, [lit] 238 cc-die then,
+      nc-array @ if, 238 cc-die then,
       cc-nfunction-suffix
     else,
       r> 1- cc-nfnptr
       cc-next-token-keep
-      lparen cc-tok-punct? [char] [ cc-tok-punct? or if, [lit] 238 cc-die then,
+      lparen cc-tok-punct? [char] [ cc-tok-punct? or if, 238 cc-die then,
     then,
   else,
     r@ [char] [ cc-tok-punct? and if,
       r> cc-npointer-array exit,
     then,
-    nc-array @ [char] [ cc-tok-punct? and if, [lit] 238 cc-die then,
+    nc-array @ [char] [ cc-tok-punct? and if, 238 cc-die then,
     r> nc-ty +!
   then, ;
 
@@ -319,9 +319,9 @@ create cc-nspec-counts cc-nspec-slots [lit] 8 * allot
   nc-qualified @ nc-base-qualified !
   nc-base @ cc-count-stars + nc-ty !
   nc-sdesc @ nc-desc !
-  [lit] 0 nc-name ! [lit] 0 nc-nlen !
-  [lit] 0 nc-array ! [lit] 0 nc-inner ! [lit] 0 nc-func !
-  [lit] 0 nc-bound-mask !
+  0 nc-name ! 0 nc-nlen !
+  0 nc-array ! 0 nc-inner ! 0 nc-func !
+  0 nc-bound-mask !
   cc-next-token-keep
   lparen cc-tok-punct? if,
     cc-ngrouped-declarator
@@ -343,17 +343,22 @@ variable cc-nmove-bytes
 : cc-nqualified-move ( old new bytes -- )
   cc-nmove-bytes ! cc-nmove-new ! cc-nmove-old !
   cc-qualified-fields @ begin, dup while,
-    dup [lit] 8 + @ cc-nmove-old @ -             ( entry offset )
+    dup 8 + @ cc-nmove-old @ -                   ( entry offset )
     dup 0< 0= over cc-nmove-bytes @ < and if,
-      cc-nmove-new @ + over [lit] 8 + !
+      cc-nmove-new @ + over 8 + !
     else, drop then,
     @
   repeat, drop ;
 ' cc-nqualified-move is cc-sd-table-moved
 
 \ Add a field, including flattened anonymous aggregate members.
+: cc-nnext-field ( desc -- rec )
+  dup cc-sd-field-count cc-sd-field-rec ;
+: cc-ncount-field ( desc -- )
+  dup cc-sd-field-count 1+ swap cc-sd-set-field-count ;
+
 : cc-nadd-field ( desc -- )
-  dup cc-sd-field-count over swap cc-sd-field-rec >r
+  dup cc-nnext-field >r
   nc-qualified @ r@ cc-field-set-qualified
   nc-name @ r@ cc-sf-set-name-addr
   nc-nlen @ r@ cc-sf-set-name-len
@@ -362,38 +367,39 @@ variable cc-nmove-bytes
   nc-array @ r@ cc-sf-set-array-len
   nc-inner @ r@ cc-sf-set-array-inner
   nc-ty @ nc-desc @ cc-nalignment
-  over cc-sd-align over < if, dup [lit] 2 cc-npick cc-sd-set-align then,
+  over cc-sd-align over < if, dup 2 cc-npick cc-sd-set-align then,
   over cc-sd-total-size swap cc-nalign
-  over cc-sd-union? if, drop [lit] 0 then,
+  over cc-sd-union? if, drop 0 then,
   dup r> cc-sf-set-offset
   nc-ty @ nc-desc @ cc-nsize
-  nc-array @ [lit] 0 > if, nc-array @ * then,
-  nc-inner @ [lit] 0 > if, nc-inner @ * then,
+  nc-array @ 0 > if, nc-array @ * then,
+  nc-inner @ 0 > if, nc-inner @ * then,
   + over cc-sd-total-size cc-nmax over cc-sd-set-total-size
-  dup cc-sd-field-count 1+ swap cc-sd-set-field-count ;
+  cc-ncount-field ;
 
-\ Anonymous aggregate promotion copies records and adds the enclosing offset.
+\ Replace the anonymous member with its fields, keeping its offset on R.
+variable cc-nchild
+variable cc-nparent
 : cc-npromote-fields ( child parent -- )
-  dup cc-sd-field-count 1- over swap cc-sd-field-rec cc-sf-offset >r
   dup cc-sd-field-count 1- over cc-sd-set-field-count
-  over cc-sd-field-count [lit] 0
+  dup cc-nnext-field cc-sf-offset >r
+  cc-nparent ! cc-nchild !
+  cc-nchild @ cc-sd-field-count 0
   begin, 2dup > while,
-    dup [lit] 4 cc-npick swap cc-sd-field-rec
-    [lit] 3 cc-npick dup cc-sd-field-count swap over cc-sd-field-rec
-    swap drop
-    2dup swap cc-field-qualified nc-qualified @ or swap cc-field-set-qualified
-    cc-sd-record-bytes cc-ncopy
-    [lit] 2 cc-npick dup cc-sd-field-count cc-sd-field-rec
+    cc-nchild @ over cc-sd-field-rec
+    cc-nparent @ cc-nnext-field                      ( count i src dst )
+    over cc-field-qualified nc-qualified @ or over cc-field-set-qualified
+    2dup cc-sd-record-bytes cc-ncopy nip             ( count i dst )
     dup cc-sf-offset r@ + swap cc-sf-set-offset
-    [lit] 2 cc-npick dup cc-sd-field-count 1+ swap cc-sd-set-field-count
+    cc-nparent @ cc-ncount-field
     1+
-  repeat, 2drop 2drop r> drop ;
+  repeat, 2drop r> drop ;
 
 \ A member with no name is an anonymous struct or union, whose fields are
 \ promoted; any other type with no name ("int ;") is error 152.
 : cc-nmember ( desc -- )
-  nc-func @ if, [lit] 238 cc-die then,
-  nc-nlen @ 0= nc-ty @ ty-struct [lit] 0 ty-make <> and if, [lit] 152 cc-die then,
+  nc-func @ if, 238 cc-die then,
+  nc-nlen @ 0= nc-ty @ ty-struct 0 ty-make <> and if, 152 cc-die then,
   dup cc-nadd-field
   nc-nlen @ 0= if, nc-desc @ swap cc-npromote-fields else, drop then, ;
 
@@ -404,13 +410,13 @@ variable cc-nmove-bytes
     tok-str-addr @ tok-str-len @ 2dup cc-nfind-tag
     dup 0< if,
       drop cc-sd-alloc dup >r
-      sk-struct swap [lit] 0 swap cc-sym-add drop r>
+      sk-struct swap 0 swap cc-sym-add drop r>
     else, nip nip cc-sym-val-of then,
     cc-next-token-keep
   else, cc-sd-alloc then,
   r> over cc-sd-set-union
   [char] { cc-tok-punct? if,
-    [lit] 1 over cc-sd-set-align
+    1 over cc-sd-set-align
     cc-nctx @ >r cc-ncontext
     begin,
       cc-next-token-keep
@@ -421,12 +427,12 @@ variable cc-nmove-bytes
         dup cc-nmember
         [char] , cc-tok-punct?
       while, repeat,
-      [char] ; cc-tok-punct? 0= if, [lit] 58 cc-die then,
+      [char] ; cc-tok-punct? 0= if, 58 cc-die then,
     repeat,
     dup cc-sd-total-size over cc-sd-align cc-nalign over cc-sd-set-total-size
     r> cc-nctx !
   else, cc-putback-token then,
-  ty-struct [lit] 0 ty-make swap ;
+  ty-struct 0 ty-make swap ;
 ' cc-naggregate is cc-naggregate-fwd
 
 \ Type queries preserve the enclosing declaration's array base shape.
@@ -444,8 +450,8 @@ defer cc-native-function-fwd
 
 : cc-nobject-size
   nc-ty @ nc-desc @ cc-nsize
-  nc-array @ [lit] 0 > if, nc-array @ * then,
-  nc-inner @ [lit] 0 > if, nc-inner @ * then, ;
+  nc-array @ 0 > if, nc-array @ * then,
+  nc-inner @ 0 > if, nc-inner @ * then, ;
 
 : cc-ninstall-symbol ( kind slot -- id )
   >r >r nc-name @ nc-nlen @ r> nc-ty @ r> cc-sym-add
@@ -461,7 +467,7 @@ defer cc-native-init-entry-fwd
 defer cc-native-init-finish-fwd
 
 : cc-native-local-layout ( -- slots slot )
-  cc-nobject-size [lit] 7 + [lit] 8 / dup cc-fn-local-count @ + 1- ;
+  cc-nobject-size 7 + 8 / dup cc-fn-local-count @ + 1- ;
 
 : cc-nobject
   [char] = cc-tok-punct? if, cc-native-init-prepare-fwd then,
@@ -487,7 +493,7 @@ defer cc-native-init-finish-fwd
       cc-nobject-size nc-id @ cc-sym-object-size-of > if,
         cc-bss-pos @ nc-ty @ nc-desc @ cc-nalignment cc-nalign cc-bss-pos !
         cc-nobject-size cc-bss-alloc
-        [lit] 0
+        0
         begin, dup cc-gfixup-count @ < while,
           dup cc-gfixup-slot cell[] @ nc-slot @ = if,
             over over cc-gfixup-slot cell[] !
@@ -511,7 +517,7 @@ defer cc-native-init-finish-fwd
 
 : cc-native-declaration ( top? -- )
   cc-nctx @ >r cc-ncontext nc-top !
-  cc-prefix-qualified @ nc-prefix-qualified ! [lit] 0 cc-prefix-qualified !
+  cc-prefix-qualified @ nc-prefix-qualified ! 0 cc-prefix-qualified !
   cc-decl-static @ nc-static ! cc-decl-extern @ nc-extern !
   kw-typedef cc-tok-kw? if, true nc-td ! cc-next-token-keep then,
   cc-nbase nc-sdesc ! nc-base !
@@ -520,9 +526,9 @@ defer cc-native-init-finish-fwd
   cc-putback-token
   begin,
     cc-ndeclarator
-    nc-nlen @ 0= if, [lit] 203 cc-die then,
+    nc-nlen @ 0= if, 203 cc-die then,
     nc-td @ if,
-      nc-name @ nc-nlen @ sk-typedef [lit] 0 nc-ty @ cc-sym-add
+      nc-name @ nc-nlen @ sk-typedef 0 nc-ty @ cc-sym-add
       nc-qualified @ over cc-sym-qualified cell[] !
       nc-desc @ over cc-sym-set-struct-desc
       nc-array @ over cc-sym-set-array-len
@@ -535,7 +541,7 @@ defer cc-native-init-finish-fwd
     then,
     [char] , cc-tok-punct?
   while, repeat,
-  [char] ; cc-tok-punct? 0= if, [lit] 205 cc-die then,
+  [char] ; cc-tok-punct? 0= if, 205 cc-die then,
   r> cc-nctx ! ;
-: cc-native-local-declaration [lit] 0 cc-native-declaration ;
+: cc-native-local-declaration 0 cc-native-declaration ;
 ' cc-native-local-declaration is cc-native-decl-fwd

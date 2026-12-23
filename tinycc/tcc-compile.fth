@@ -13,22 +13,22 @@
 \ The compiled program has ILP32 types (cc/060-cc-types.fth), a private
 \ all-stack call ABI, float and double as 8-byte bit patterns only, and
 \ the one system call primitive of cc/119-cc-runtime.fth.
-[lit] 8388608 cc-arena-map
+8388608 cc-arena-map
 variable tcc-fd
 variable tcc-pointer
 variable tcc-count
 \ Unlike the legacy single-write helper, check every write and the close.
 : tcc-write-output
-  tcc-output [lit] 577 [lit] 384 open
-  dup 0< if, [lit] 121 die then, tcc-fd !
+  tcc-output 577 384 open
+  dup 0< if, 121 die then, tcc-fd !
   cc-out-buf tcc-pointer ! cc-out-pos @ tcc-count !
   begin, tcc-count @ while,
     tcc-fd @ tcc-pointer @ tcc-count @ write
-    dup 0< if, [lit] 122 die then,
-    dup 0= if, [lit] 123 die then,
+    dup 0< if, 122 die then,
+    dup 0= if, 123 die then,
     dup tcc-pointer +! tcc-count @ swap - tcc-count !
   repeat,
-  tcc-fd @ close if, [lit] 124 die then, ;
+  tcc-fd @ close if, 124 die then, ;
 : tcc-main
   cc-load-files cc-preprocess cc-out-init cc-globals-init
   cc-emit-elf-header cc-native-program cc-finalize-globals cc-finalize-elf

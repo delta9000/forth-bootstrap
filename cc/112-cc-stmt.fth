@@ -80,24 +80,24 @@ defer cc-parse-stmt-fwd
 \ After emitting the E9 opcode, cc-out-pos points at the rel32 slot's first
 \ byte; the address of the next instruction is cc-here-vaddr + 4.
 : cc-emit-jmp-vaddr                               ( target-vaddr -- )
-  [lit] 233 cc-emit-byte                          \ E9 opcode
-  cc-here-vaddr [lit] 4 + -                       \ rel32
+  233 cc-emit-byte                                \ E9 opcode
+  cc-here-vaddr 4 + -                             \ rel32
   cc-emit-4le ;
 
 \ cc-emit-jnz-vaddr ( target-vaddr -- )  Emit `0F 85 <rel32>` to absolute target.
 \ After emitting `0F 85`, cc-out-pos points at the rel32 slot's first byte.
 : cc-emit-jnz-vaddr                               ( target-vaddr -- )
-  [lit]  15 cc-emit-byte                          \ 0F prefix
-  [lit] 133 cc-emit-byte                          \ 85 opcode
-  cc-here-vaddr [lit] 4 + -                       \ rel32
+   15 cc-emit-byte                                \ 0F prefix
+  133 cc-emit-byte                                \ 85 opcode
+  cc-here-vaddr 4 + -                             \ rel32
   cc-emit-4le ;
 
 \ cc-emit-je-vaddr ( target-vaddr -- )  Emit `0F 84 <rel32>` to absolute
 \ target.  Mirror of cc-emit-jnz-vaddr; used by switch dispatch.
 : cc-emit-je-vaddr                                ( target-vaddr -- )
-  [lit]  15 cc-emit-byte                          \ 0F prefix
-  [lit] 132 cc-emit-byte                          \ 84 opcode
-  cc-here-vaddr [lit] 4 + -                       \ rel32
+   15 cc-emit-byte                                \ 0F prefix
+  132 cc-emit-byte                                \ 84 opcode
+  cc-here-vaddr 4 + -                             \ rel32
   cc-emit-4le ;
 
 \ ===========================================================================
@@ -139,18 +139,18 @@ variable cc-for-step-end
 : cc-walk-and-patch-to-vaddr                      ( head target -- )
   cc-fixup-target-tmp !                           ( head )
   begin,
-    dup [lit] 0 <>
+    dup 0 <>
   while,
     \ Stack: ( node-ptr ).  Read the fixup-offset (node[0]).
     dup @                                         ( node off )
     \ rel32 = target - (cc-base-vaddr + off + 4)
     cc-fixup-target-tmp @                         ( node off target )
-    over cc-base-vaddr + [lit] 4 + -              ( node off rel32 )
+    over cc-base-vaddr + 4 + -                    ( node off rel32 )
     \ Patch 4 bytes at off with rel32.
     over cc-out-patch-4le                         ( node off )
     drop                                          ( node )
     \ Advance to next node: head := node[8].
-    [lit] 8 + @                                   ( next-node )
+    8 + @                                         ( next-node )
   repeat,
   drop ;
 
@@ -161,12 +161,12 @@ variable cc-for-step-end
 : cc-walk-and-patch-address                       ( head target -- )
   cc-fixup-target-tmp !                           ( head )
   begin,
-    dup [lit] 0 <>
+    dup 0 <>
   while,
     dup @                                         ( node off )
     cc-fixup-target-tmp @                         ( node off target )
     swap cc-out-patch-address                     ( node )
-    [lit] 8 + @                                   ( next-node )
+    8 + @                                         ( next-node )
   repeat,
   drop ;
 
@@ -194,8 +194,8 @@ variable cc-for-step-end
   cc-break-stack-head    @ >r
   cc-continue-stack-head @ >r
   cc-loop-switch-depth   @ >r
-  [lit] 0 cc-break-stack-head    !
-  [lit] 0 cc-continue-stack-head !
+  0 cc-break-stack-head    !
+  0 cc-continue-stack-head !
   cc-switch-depth @ cc-loop-switch-depth !
 
   lparen cc-expect-punct-c
@@ -266,8 +266,8 @@ variable cc-for-step-end
   cc-break-stack-head    @ >r
   cc-continue-stack-head @ >r
   cc-loop-switch-depth   @ >r
-  [lit] 0 cc-break-stack-head    !
-  [lit] 0 cc-continue-stack-head !
+  0 cc-break-stack-head    !
+  0 cc-continue-stack-head !
   cc-switch-depth @ cc-loop-switch-depth !
 
   \ Top of loop.
@@ -277,7 +277,7 @@ variable cc-for-step-end
   cc-next-token-keep
   tok-kind @ tk-punct = tok-num @ [char] ; = and if,
     \ ';' — empty cond; synthesize an integer value, including its metadata.
-    [lit] 1 cc-emit-mov-edx:eax-imm32 cc-mark-int-value
+    1 cc-emit-mov-edx:eax-imm32 cc-mark-int-value
   else,
     cc-putback-token
     cc-parse-expr
@@ -294,13 +294,13 @@ variable cc-for-step-end
   \ next read after we rewind re-tokenises from the new cc-src-pos.
   \ (No putback is in flight here — cc-expect-punct-c above consumed it — but
   \ the assertion is cheap.)
-  [lit] 0 cc-tok-pending !
+  0 cc-tok-pending !
   cc-src-pos @ cc-for-step-start !
   \ Scan to the matching ')'.  Track depth starting at 1 (we're already
   \ inside the outer for-paren).
-  [lit] 1                                         ( depth )
+  1                                               ( depth )
   begin,
-    dup [lit] 0 >  cc-eof? 0= and
+    dup 0 >  cc-eof? 0= and
   while,
     cc-next-token-keep
     lparen cc-tok-punct? if, 1+ then,
@@ -324,7 +324,7 @@ variable cc-for-step-end
   cc-for-step-end @ cc-src-len !
   cc-for-step-start @ cc-src-pos !
   \ Clear any pending putback before re-tokenising at the new position.
-  [lit] 0 cc-tok-pending !
+  0 cc-tok-pending !
   \ Whitespace/comments alone do not make an omitted step an expression.
   cc-skip-ws-and-comments
   cc-src-pos @ cc-src-len @ < if,
@@ -369,8 +369,8 @@ variable cc-for-step-end
   cc-break-stack-head    @ >r
   cc-continue-stack-head @ >r
   cc-loop-switch-depth   @ >r
-  [lit] 0 cc-break-stack-head    !
-  [lit] 0 cc-continue-stack-head !
+  0 cc-break-stack-head    !
+  0 cc-continue-stack-head !
   cc-switch-depth @ cc-loop-switch-depth !
 
   \ Record top-vaddr for the backward jnz.
@@ -437,20 +437,20 @@ variable cc-switch-type           \ promoted controlling type
 \ this is fine because the dispatch table semantics are order-independent
 \ (duplicate K is illegal C anyway).
 : cc-add-switch-case                              ( K vaddr -- )
-  [lit] 24 cc-alloc                               ( K vaddr node )
+  24 cc-alloc                                     ( K vaddr node )
   >r                                              ( K vaddr ; R: node )
-  r@ [lit] 8 + !                                  \ node[8] = vaddr
+  r@ 8 + !                                        \ node[8] = vaddr
   r@ !                                            \ node[0] = K
-  cc-switch-cases-head @ r@ [lit] 16 + !          \ node[16] = old head
+  cc-switch-cases-head @ r@ 16 + !                \ node[16] = old head
   r> cc-switch-cases-head ! ;                     \ head := node
 
 \ Labels are converted to the promoted controlling type (C90 6.6.4.2),
 \ so a 32-bit label is sign- or zero-extended exactly as the scrutinee is.
 : cc-switch-label                                 ( K -- K' )
-  cc-switch-type @ ty-size [lit] 4 = if,
-    [lit] 4294967295 and
+  cc-switch-type @ ty-size 4 = if,
+    4294967295 and
     cc-switch-type @ ty-unsigned? 0= if,
-      dup [lit] 2147483648 and if, [lit] 4294967296 - then,
+      dup 2147483648 and if, 4294967296 - then,
     then,
   then, ;
 
@@ -462,7 +462,7 @@ variable cc-switch-type           \ promoted controlling type
 : cc-switch-case                                  ( -- )
   cc-parse-const cc-switch-label                  ( K )
   cc-next-token-keep
-  [char] : cc-tok-punct? 0= if, [lit] 170 cc-die then,
+  [char] : cc-tok-punct? 0= if, 170 cc-die then,
   cc-here-vaddr cc-add-switch-case ;
 
 \ cc-switch-default ( -- )  `default` has been consumed: require ':' and
@@ -475,7 +475,7 @@ variable cc-switch-type           \ promoted controlling type
 \ which is free during dispatch, and compare registers.  Every other
 \ label keeps the imm32 form.
 : cc-emit-switch-compare                          ( K -- )
-  dup [lit] 2147483648 + [lit] 4294967296 / if,
+  dup 2147483648 + 4294967296 / if,
     cc-emit-mov-edx:eax-imm64 cc-emit-cmp-edi:esi-edx:eax
     exit,
   then,
@@ -487,13 +487,13 @@ variable cc-switch-type           \ promoted controlling type
 : cc-emit-switch-dispatch                         ( -- )
   cc-switch-cases-head @                          ( node )
   begin,
-    dup [lit] 0 <>
+    dup 0 <>
   while,
     dup @                                         ( node K )
     cc-emit-switch-compare                        \ cmp edi:esi, K
-    dup [lit] 8 + @                               ( node body-vaddr )
+    dup 8 + @                                     ( node body-vaddr )
     cc-emit-je-vaddr                              \ je <body-vaddr>
-    [lit] 16 + @                                  \ next
+    16 + @                                        \ next
   repeat,
   drop ;
 
@@ -507,9 +507,9 @@ variable cc-switch-type           \ promoted controlling type
   cc-switch-default-vaddr @ >r
   cc-break-stack-head     @ >r
   cc-switch-type          @ >r
-  [lit] 0 cc-switch-cases-head    !
-  [lit] 0 cc-switch-default-vaddr !
-  [lit] 0 cc-break-stack-head     !
+  0 cc-switch-cases-head    !
+  0 cc-switch-default-vaddr !
+  0 cc-break-stack-head     !
 
   \ '(' expr ')'
   lparen cc-expect-punct-c
@@ -522,7 +522,7 @@ variable cc-switch-type           \ promoted controlling type
   \ and for jumps between switch depths (cc-native-goto-adjust).
   cc-emit-push-edi:esi
   cc-emit-mov-edi:esi-edx:eax
-  [lit] 1 cc-switch-depth +!
+  1 cc-switch-depth +!
 
   \ Forward jmp to the dispatch table (emitted after the body).
   cc-emit-jmp-rel32-placeholder                   ( jmp-to-dispatch )
@@ -569,7 +569,7 @@ variable cc-switch-type           \ promoted controlling type
 
   \ After the dispatch chain: if there's a default, jump to it; otherwise
   \ register a final jmp to end-A (no case matched, no default).
-  cc-switch-default-vaddr @ [lit] 0 <> if,
+  cc-switch-default-vaddr @ 0 <> if,
     cc-switch-default-vaddr @ cc-emit-jmp-vaddr
   else,
     cc-emit-jmp-rel32-placeholder
@@ -626,12 +626,12 @@ variable cc-switch-type           \ promoted controlling type
 \ head of the list of forward jumps, or zero for an empty list. The
 \ last records the switch depth at the definition.
 
-[lit] 64 constant cc-label-cap
-create cc-label-name-addr cc-label-cap [lit] 8 * allot
-create cc-label-name-len cc-label-cap [lit] 8 * allot
-create cc-label-vaddr cc-label-cap [lit] 8 * allot
-create cc-label-fixup cc-label-cap [lit] 8 * allot
-create cc-label-switch-depth cc-label-cap [lit] 8 * allot
+64 constant cc-label-cap
+create cc-label-name-addr cc-label-cap 8 * allot
+create cc-label-name-len cc-label-cap 8 * allot
+create cc-label-vaddr cc-label-cap 8 * allot
+create cc-label-fixup cc-label-cap 8 * allot
+create cc-label-switch-depth cc-label-cap 8 * allot
 variable cc-label-count
 
 \ Each table is indexed with cell[] (010).
@@ -647,22 +647,22 @@ variable cc-label-count
 \ cc-label-create ( name-addr name-len -- id )  Append a new label entry.
 \ Initial vaddr=0 (undefined), fixup=0 (no forward refs yet).
 : cc-label-create                                 ( a u -- id )
-  cc-label-count @ 1+ cc-label-cap [lit] 171 cc-check-cap
+  cc-label-count @ 1+ cc-label-cap 171 cc-check-cap
   cc-label-count @                                ( a u id )
   >r                                              \ R: id
   r@ cc-label-name-len  cell[] !                  \ store len
   r@ cc-label-name-addr cell[] !                  \ store addr
-  [lit] 0 r@ cc-label-set-vaddr                   \ vaddr := 0
-  [lit] 0 r@ cc-label-fixups !                    \ empty list
-  [lit] 0 r@ cc-label-switch-depth cell[] !        \ initial depth
-  [lit] 1 cc-label-count +!
+  0 r@ cc-label-set-vaddr                         \ vaddr := 0
+  0 r@ cc-label-fixups !                          \ empty list
+  0 r@ cc-label-switch-depth cell[] !              \ initial depth
+  1 cc-label-count +!
   r> ;
 
 \ cc-label-find-or-create ( name-addr name-len -- id )
 \ Look up by name; if not found, append a new entry.
 : cc-label-find-or-create                         ( a u -- id )
   2dup cc-label-find                              ( a u id )
-  dup [lit] 0 >= if,
+  dup 0 >= if,
     \ Found.  Discard name args, keep id.
     >r 2drop r>
   else,
@@ -676,8 +676,8 @@ variable cc-label-count
 : cc-define-label                                 ( a u -- )
   cc-label-find-or-create                         ( id )
   \ Reject duplicates.
-  dup cc-label-vaddr-of [lit] 0 <> if,
-    [lit] 172 cc-die
+  dup cc-label-vaddr-of 0 <> if,
+    172 cc-die
   then,
   \ Set vaddr.
   >r                                              ( ; R: id )
@@ -694,33 +694,33 @@ variable cc-label-count
 \ See cc-parse-goto-stmt below for the two paths.
 : cc-native-goto-adjust ( source-depth target-depth -- )
   - dup 0< if,
-    [lit] 0 swap -
+    0 swap -
     begin, dup while, cc-emit-push-edi:esi 1- repeat, drop
   else, cc-emit-switch-unwind then, ;
 : cc-native-goto-fixup ( label-id patch-offset -- )
-  [lit] 24 cc-alloc >r r@ !
-  cc-switch-depth @ r@ [lit] 8 + !
-  dup cc-label-fixups @ r@ [lit] 16 + !
+  24 cc-alloc >r r@ !
+  cc-switch-depth @ r@ 8 + !
+  dup cc-label-fixups @ r@ 16 + !
   r> swap cc-label-fixups ! ;
 : cc-native-finish-gotos
-  [lit] 0
+  0
   begin, dup cc-label-count @ < while,
     dup cc-label-fixups @
     begin, dup while,
-      over cc-label-vaddr-of 0= if, [lit] 174 cc-die then,
+      over cc-label-vaddr-of 0= if, 174 cc-die then,
       dup @ cc-patch-rel32-to-here
-      dup >r [lit] 8 + @ over cc-label-switch-depth cell[] @
+      dup >r 8 + @ over cc-label-switch-depth cell[] @
       r> swap >r swap r>
       cc-native-goto-adjust
       over cc-label-vaddr-of cc-emit-jmp-vaddr
-      [lit] 16 + @
+      16 + @
     repeat, drop 1+
   repeat, drop ;
 
 : cc-parse-goto-stmt
   cc-next-token-keep
   tok-kind @ tk-ident <> if,
-    [lit] 173 cc-die
+    173 cc-die
   then,
   tok-str-addr @ tok-str-len @ cc-label-find-or-create   ( id )
   dup cc-label-vaddr-of if,
@@ -784,11 +784,11 @@ variable cc-label-count
   cc-skip-storage-quals
   cc-next-token-keep
   kw-case cc-tok-kw? if,
-    cc-switch-depth @ 0= if, [lit] 170 cc-die then,
+    cc-switch-depth @ 0= if, 170 cc-die then,
     cc-switch-case cc-parse-stmt-fwd exit,
   then,
   kw-default cc-tok-kw? if,
-    cc-switch-depth @ 0= if, [lit] 170 cc-die then,
+    cc-switch-depth @ 0= if, 170 cc-die then,
     cc-switch-default cc-parse-stmt-fwd exit,
   then,
   cc-type-start? kw-typedef cc-tok-kw? or if,

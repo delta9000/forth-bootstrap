@@ -132,10 +132,12 @@ python3 boot/test.py
 - Hardware breakpoints catch `cell[]` during assembly and in both
   demo jobs. Each time the test follows its last call back to `+`
   in the boot sector and checks the return address on the stack.
-- Four jobs on one disk redirect `cell[]` twice, change the literal
-  compiler, verify both restorations and show that the next job runs
-  after a name overflows. A separate test forces one failed kernel
-  read and one failed write, then checks every disk byte after retry.
+- Six jobs on one disk check what survives between calls. The first
+  redirects `cell[]` twice and changes the literal compiler. The next
+  checks that both changes were undone. A long name and a missing
+  semicolon each stop one job. In each case the next job still runs.
+- A separate test forces one failed kernel read and one failed write,
+  then checks every disk byte after retry.
 
 Run `python3 boot/build.py` to keep `sector.bin`, `prefix.bin`,
 `twice.img` and `demo.img` in `build-out/boot/`. Only the first two
@@ -225,7 +227,7 @@ check above to follow the later builds and verify the exported files.
 
 This path targets QEMU with a PC BIOS, extended disk reads and fast
 A20. The sector saves the 16-bit general registers around each read.
-The BIOS must preserve DS. The boot text occupies 109,873 bytes of
+The BIOS must preserve DS. The boot text occupies 110,232 bytes of
 a 128 KiB window at `0x40000`. The dictionary grows from `0x30000`
 toward it. The data stack grows down from `0x08059000`.
 
