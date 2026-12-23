@@ -8,10 +8,13 @@ MesCC builds, and live-bootstrap's own script runs on to the tcc it
 publishes. The default boot starts with builder-hex0's 512-byte stage 1.
 Stage 2 and the Forth seed are hex0 text.
 
-The [direct Forth boot](../boot/README.md#reach-tinycc) uses the same
-jobs, scripts and 32 output checks. Add `--forth` to the boot check
-to start with a 512-byte Forth that assembles the kernel and seed
-from Forth text. Both boots run the same 854-byte ELF.
+The [direct Forth boot](../boot/README.md#reach-tinycc) runs the same
+compiler jobs. Add `--forth` to let the sector start a dictionary that
+stays in RAM across all fifteen jobs. The shell starts at sector 257
+and skips the hex0 command. The library is already loaded, so
+`/boot/start.fth` contains just the kaem job. Both boots check the same
+31 build products. The 32nd export, `/seed-forth`, is a dictionary
+snapshot here and the 854-byte ELF on the default boot described below.
 
 Other routes this repository used to hold (an x86-64 seed, the kernels K0
 and K1, the hand-off from K0 to builder-hex0, the GCC chain) are at tag

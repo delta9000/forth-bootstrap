@@ -27,10 +27,10 @@
 \ (030), except while an argument or a replacement is being built in a
 \ temporary buffer.
 \
-\ Depends on 010-lib.fth (open/close, digit?, bytes-eq, control flow),
+\ Depends on 010-lib.fth (open/close, digit?, bytes-eq, cell[], control flow),
 \ 020-cc-arena.fth (cc-src-line, cc-die, cc-check-cap) and 030-cc-io.fth
 \ (cc-in-buf, cc-src-buf, cc-src-init, cc-read-all, ident-start?/ident-cont?,
-\ cell[], cc-name-find).  #if's expression evaluator comes from
+\ cc-name-find).  #if's expression evaluator comes from
 \ 100-cc-expr.fth, through the deferred word cc-pp-eval.
 
 \ ===========================================================================
@@ -187,7 +187,7 @@ variable cc-pp-sink-depth
 \ ===========================================================================
 \ The macro table
 \ ===========================================================================
-\ Parallel arrays indexed by macro number (cell[], 030).  A macro's name
+\ Parallel arrays indexed by macro number (cell[], 010).  A macro's name
 \ and body are copied into cc-macro-pool: the source they came from may be
 \ an include-pool slot that the next #include at that depth overwrites.
 \   name-addr / name-len  the name; #undef sets the length to 0, so the

@@ -1,7 +1,7 @@
-\ tinycc/jobs/build-kaem.fth -- compile kaem on the first seed run.
-\ The disk writer appends this job to forth/010-lib.fth.  The shell
-\ passes only that file.  Later runs pass a second argument, the job
-\ the library has just read, and must stop here if that job returns.
+\ tinycc/jobs/build-kaem.fth -- compile kaem on the first Forth run.
+\ The seed reads the library and this job together in /boot/start.fth.
+\ The resident Forth already has the library, so its file holds just
+\ this job.  Later runs must stop here if the job in argument 2 returns.
 : boot-only  2 arg if, bye then, ; boot-only
 include forth/layers.fth
 

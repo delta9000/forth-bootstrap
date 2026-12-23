@@ -1,218 +1,177 @@
-"""Model the Forth in sector.s. Source byte zero is the start of LBA 1."""
+"""Check the boot assembler independently of the sector's native compiler.
+
+Execute just the Forth subset used from assemble.fth through gate.fth.
+Cells are unsigned 64-bit values. Keep the output separate from scratch
+cells so that even a one-byte gap or overlap in either pass is an error.
+"""
+
 import operator
+from pathlib import Path
 import re
 
-START, END = 0x7E00, 0x8F46
-SCRATCH, DICTIONARY = 0x9000, 0x9800
-CURSOR, SECOND = 0x9600, 0x9602
 
+HERE = Path(__file__).resolve().parent
+START, END, GATE = 0x7E00, 0x8C0D, 0xA100
+INPUT, SOURCE_START, SECOND = 0x8059020, 0x9730, 0x9738
+# Only two input positions matter to mark and resolve. Model them with
+# symbolic offsets instead of the reader's pointers into the disk text.
+KERNEL_TEXT, GATE_TEXT = 1, 2
+CURSOR = 0x9820
+OPERANDS = range(0x9800, CURSOR, 8)
+LABELS = range(0x9A00, GATE, 8)
+MASK = (1 << 64) - 1
 BINARY = {"+": operator.add, "-": operator.sub, "*": operator.mul,
-          "nand": lambda a, b: ~(a & b)}
-PRIMITIVES = set(BINARY) | set("dup drop swap over @ ! c@ c! emit clear seek ?exit go".split())
+          "/": operator.floordiv, "and": operator.and_,
+          "cell[]": lambda index, base: base + 8 * index}
 
 
-class Machine:
-    def __init__(self, verify=False):
-        self.verify = verify
-        self.seeks = 0
+class Assembler:
+    def __init__(self):
         self.words = {}
-        self.here = self.high_water = DICTIONARY
         self.stack = []
-        self.memory = bytearray(65536)
-        self.written = bytearray(65536)
-        # The initial REP STOSW makes forward references read as zero.
-        self.store(SCRATCH, bytes(DICTIONARY - SCRATCH))
-        self.output = bytearray()
+        self.cells = {INPUT: KERNEL_TEXT}
         self.entry = None
-        self.max_depth = 0
-        self.steps = 0
-        self.labels = [{}, {}]
+        self.begin(START, first=True)
 
-    def store(self, address, data):
-        end = address + len(data)
-        if address < 0 or end > 65536:
-            raise ValueError("store across segment boundary")
-        if self.verify and not (START <= address and end <= END or
-                                SCRATCH <= address and end <= DICTIONARY):
-            raise ValueError(f"store outside image or scratch at {address:04X}")
-        self.memory[address:end] = data
-        self.written[address:end] = b"\1" * len(data)
+    def begin(self, origin, first=False):
+        self.origin = origin
+        self.first = first
+        self.image = bytearray()
+        self.labels = {}
+        for address in OPERANDS:
+            self.cells.pop(address, None)
 
-    def read(self, address, size):
-        end = address + size
-        if address < 0 or size < 0 or end > 65536 or 0 in self.written[address:end]:
-            raise ValueError(f"uninitialized read at {address:04X} ({size} bytes)")
-        return self.memory[address:end]
+    def fetch(self, address):
+        if address in self.cells:
+            return self.cells[address]
+        # Only forward references in the discarded first image may use
+        # a placeholder. Pass two must find an actual label definition.
+        if self.first and address in LABELS:
+            return 0
+        raise ValueError(f"uninitialized cell at {address:X}")
 
-    def check_call(self, word):
-        # Look at each operand before the assembler can truncate it.
-        if word is self.words.get("label"):
-            slot = self.stack[-1]
-            labels = self.labels[self.seeks]
-            if slot in labels:
-                raise ValueError(f"duplicate label slot {slot:04X}")
-            labels[slot] = self.read(CURSOR, 2)
-        elif self.seeks and word is self.words.get("rel8,"):
-            target = int.from_bytes(self.read(self.stack[-1], 2), "little")
-            pc = int.from_bytes(self.read(CURSOR, 2), "little")
-            if not -128 <= target - (pc + 1) <= 127:
-                raise ValueError(f"short branch at {pc - 1:04X} cannot reach {target:04X}")
+    def store(self, address, value):
+        if address in LABELS:
+            if self.origin != START or value != self.fetch(CURSOR):
+                raise ValueError(f"invalid label address {value:X}")
+            if address in self.labels:
+                raise ValueError(f"duplicate label slot {address:X}")
+            self.labels[address] = value
+        elif address not in OPERANDS and address not in (INPUT, SOURCE_START, SECOND, CURSOR):
+            raise ValueError(f"unexpected cell store at {address:X}")
+        self.cells[address] = value
 
-    def check_pass(self):
-        if self.seeks and self.labels[0] != self.labels[1]:
-            raise ValueError("label addresses changed between passes")
-        if self.stack or self.output:
-            raise ValueError("expected an empty stack and no output")
-        if int.from_bytes(self.read(CURSOR, 2), "little") != END:
-            raise ValueError(f"cursor did not reach {END:04X}")
-        if self.read(SECOND, 2) != b"\x01\x00":
-            raise ValueError("second pass flag is not 1")
-        return bytes(self.read(START, END - START))
-
-    def reserve(self, count, temporary=False):
-        # Count native code bytes even though Python executes word lists.
-        end = self.here + count
-        self.high_water = max(self.high_water, end)
-        if end >= 65536:
-            raise ValueError("dictionary or token wraps DI")
-        if not temporary:
-            self.here = end
-
-    def tokens(self, sector):
-        start = (sector - 1) * 512
-        if start < 0 or start > len(self.source):
-            raise ValueError(f"sector {sector} outside source")
-        first = 1 + self.source.count(b"\n", 0, start)
-        for line, text in enumerate(self.source[start:].split(b"\n"), first):
-            for token in re.findall(rb"[^\x01-\x20]+", text):
-                if b"\0" in token or len(token) > 63:
-                    raise ValueError(f"line {line}: NUL or token longer than 63 bytes")
-                if self.here >= 0xffc0:
-                    raise ValueError(f"line {line}: insufficient token space")
-                self.reserve(len(token) + 1, temporary=True)
-                if token == b"\\":
-                    if b"\0" in text:
-                        raise ValueError(f"line {line}: NUL in comment")
-                    break
-                yield line, token.decode("latin1")
-
-    def resolve(self, token):
-        if token in self.words:
-            return self.words[token]
-        if token in PRIMITIVES:
-            return token
-        if not re.fullmatch("[0-9A-F]+", token):
-            raise ValueError("unknown word")
-        value = int(token, 16)
-        if value > 0xffff:
-            raise ValueError("number exceeds FFFF")
-        return value
-
-    def execute(self, word):
+    def execute(self, body):
         s = self.stack
-        frames = [iter([word])]
-        while frames:
-            self.steps += 1
-            if self.steps > 5_000_000:
-                raise ValueError("instruction limit exceeded")
-            op = next(frames[-1], None)
-            if op is None:
-                frames.pop()
-            elif isinstance(op, list):
-                if self.verify:
-                    self.check_call(op)
-                frames.append(iter(op))
-            elif isinstance(op, int):
-                s.append(op)
-            elif op in BINARY:
+        for word in body:
+            if self.entry is not None:
+                raise ValueError("unexpected word after gate execute")
+            if word in self.words:
+                # Inspect the full displacement before c, truncates it.
+                if word == "rel8," and not self.first:
+                    target = self.fetch(s[-1])
+                    pc = self.fetch(CURSOR)
+                    if not -128 <= target - (pc + 1) <= 127:
+                        raise ValueError(f"short branch at {pc - 1:X} cannot reach {target:X}")
+                self.execute(self.words[word])
+            elif word in BINARY:
                 b, a = s.pop(), s.pop()
-                s.append(BINARY[op](a, b) & 0xffff)
-            elif op == "dup":
+                s.append(BINARY[word](a, b) & MASK)
+            elif word == "dup":
                 s.append(s[-1])
-            elif op == "drop":
-                s.pop()
-            elif op == "swap":
+            elif word == "swap":
                 s[-1], s[-2] = s[-2], s[-1]
-            elif op == "over":
-                s.append(s[-2])
-            elif op in ("@", "c@"):
-                data = self.read(s.pop(), 2 if op == "@" else 1)
-                s.append(int.from_bytes(data, "little"))
-            elif op in ("!", "c!"):
-                address, value = s.pop(), s.pop()
-                data = value.to_bytes(2, "little")
-                self.store(address, data if op == "!" else data[:1])
-            elif op == "emit":
-                self.output.append(s.pop() & 0xff)
-            elif op == "clear":
-                self.words.clear()
-                self.here = DICTIONARY
-            elif op == "seek":
-                sector = s.pop()
-                if self.verify:
-                    if self.seeks or sector != 1:
-                        raise ValueError("expected a single rewind to sector 1")
-                    self.check_pass()
-                    # Require pass two to rewrite every byte. Keep label slots.
-                    self.written[START:END] = bytes(END - START)
-                self.seeks += 1
-                self.stream = self.tokens(sector)
-            elif op == "?exit":
-                if len(frames) == 1:
-                    raise ValueError("?exit outside definition")
+            elif word == "1+":
+                s[-1] = (s[-1] + 1) & MASK
+            elif word == "1-":
+                s[-1] = (s[-1] - 1) & MASK
+            elif word == "0=":
+                s[-1] = MASK if s[-1] == 0 else 0
+            elif word == "?exit":
                 if s.pop():
-                    frames.pop()
-            elif op == "go":
+                    return
+            elif word == "input":
+                s.append(INPUT)
+            elif word == "@":
+                s.append(self.fetch(s.pop()))
+            elif word == "!":
+                self.store(s.pop(), s.pop())
+            elif word == "c!":
+                address = s.pop()
+                if address != self.origin + len(self.image):
+                    raise ValueError(f"nonsequential output at {address:X}")
+                if self.origin == START and address >= END:
+                    raise ValueError(f"kernel output exceeded {END - 1:X}")
+                self.image.append(s.pop() & 255)
+            elif word == "execute":
                 self.entry = s.pop()
-                return
-            self.max_depth = max(self.max_depth, len(s))
+            elif re.fullmatch(r"\$[0-9a-fA-F]+", word):
+                s.append(int(word[1:], 16) & MASK)
+            elif re.fullmatch(r"-?[0-9]+", word):
+                s.append(int(word) & MASK)
+            else:
+                raise ValueError(f"unknown word {word!r}")
 
-    def run(self, source: bytes):
-        self.source = source
-        self.stream = self.tokens(1)
+    def run(self, name):
+        path = HERE / f"{name}.fth"
         body = None
-        while self.entry is None:
-            item = next(self.stream, None)
-            if item is None:
-                if body is not None:
-                    raise ValueError(f"unfinished definition of {name!r}")
-                break
-            line, token = item
-            try:
-                if token == ":":
-                    if body is not None:
-                        raise ValueError("nested definition")
-                    self.reserve(2)  # previous header
-                    _, name = next(self.stream, (None, None))
-                    if name in (None, ":", ";"):
-                        raise ValueError("missing name")
-                    self.reserve(len(name) + 1)
-                    # Publish before compiling so a word can call itself.
-                    self.words[name] = body = []
-                elif token == ";":
-                    if body is None:
-                        raise ValueError("stray semicolon")
-                    self.reserve(1)  # RET
-                    body = None
-                elif body is None:
-                    self.execute(self.resolve(token))
-                else:
-                    word = self.resolve(token)
-                    # CALL rel16, followed for a literal by MOV BX, imm16.
-                    self.reserve(6 if isinstance(word, int) else 3)
-                    body.append(word)
-            except IndexError:
-                raise ValueError(f"line {line}, {token!r}: stack underflow") from None
-            except ValueError as error:
-                raise ValueError(f"line {line}, {token!r}: {error}") from None
-        return self
+        for line, text in enumerate(path.read_text().splitlines(), 1):
+            tokens = iter(text.split())
+            for word in tokens:
+                if word == "\\":
+                    break
+                try:
+                    if word == ":":
+                        key = next(tokens, None)
+                        if body is not None or not key or key in self.words:
+                            raise ValueError("invalid or repeated definition")
+                        self.words[key] = body = []
+                    elif word == ";":
+                        if body is None:
+                            raise ValueError("stray semicolon")
+                        body = None
+                    elif body is not None:
+                        body.append(word)
+                    else:
+                        self.execute([word])
+                except (IndexError, ValueError) as exc:
+                    reason = "stack underflow" if isinstance(exc, IndexError) else str(exc)
+                    raise ValueError(f"{path.name}:{line}: {word}: {reason}") from None
+        if body is not None or self.stack:
+            raise ValueError(f"{path.name}: unfinished definition or unbalanced stack")
+
+    def kernel_pass(self):
+        if self.fetch(SECOND) != (0 if self.first else 1) or self.fetch(CURSOR) != START:
+            raise ValueError("unexpected pass flag or initial cursor")
+        self.run("kernel")
+        if self.fetch(CURSOR) != END or len(self.image) != END - START:
+            raise ValueError(f"kernel did not cover {START:X}..{END - 1:X}")
+        self.cells[INPUT] = GATE_TEXT
+        self.run("handoff")
+        expected = KERNEL_TEXT if self.first else GATE_TEXT
+        if self.fetch(SECOND) != 1 or self.fetch(INPUT) != expected:
+            raise ValueError("expected a single rewind to the kernel source")
+        return self.labels
 
 
-def assemble(source: bytes) -> bytes:
-    """Check both passes of the boot assembler and return the handoff image."""
-    if not source or not 1 <= source[-1] <= 32:
-        raise ValueError("boot source needs a final token delimiter")
-    m = Machine(verify=True).run(source)
-    if m.seeks != 1 or m.entry != START or next(m.stream, None) is not None:
-        raise ValueError("expected two passes ending with 7E00 go")
-    return m.check_pass()
+def images() -> tuple[bytes, bytes]:
+    """Assemble the kernel twice, then the jump back to real mode."""
+    m = Assembler()
+    m.run("assemble")
+    m.run("x86")
+    m.run("passes")
+    labels = m.kernel_pass()
+    m.begin(START)
+    if labels != m.kernel_pass():
+        raise ValueError("label addresses changed between passes")
+    kernel = bytes(m.image)
+    m.begin(GATE)
+    m.run("gate")
+    if m.entry != GATE or not m.image or m.fetch(CURSOR) != GATE + len(m.image):
+        raise ValueError("expected to execute the assembled gate")
+    return kernel, bytes(m.image)
+
+
+def assemble() -> bytes:
+    """Return the kernel before the gate sets the GDT data segment's accessed bit."""
+    return images()[0]

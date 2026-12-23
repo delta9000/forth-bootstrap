@@ -4,8 +4,12 @@ Briefing for Claude Code sessions on forth-bootstrap.
 
 ## What this is
 
-One bootstrap route, in one boot of builder-hex0 from a disk of sources:
-the kernel's built-in hex0 assembles an 854-byte Forth
+The direct boot (`--forth`) starts the dictionary in the BIOS sector,
+loads the library once and resumes the resident Forth for each job.
+See `boot/README.md` for the disk layout and the dictionary checks.
+
+In the default boot, builder-hex0's built-in hex0 assembles a Forth
+of 854 bytes
 (`seed/000-seed.hex0`); that Forth loads a library (`forth/`) and a C
 compiler written in Forth (`cc/`); the compiler builds kaem, eleven tools
 and tcc 0.9.26 with Mes libc (`tinycc/`); live-bootstrap's own
@@ -61,7 +65,8 @@ passes on a stale file.
   adding, and add a refusal only for input the route can meet.
   `cc/README.md` lists the invalid programs it accepts.
 - The boot reads repository sources at their own paths under `/` except
-  for `/boot/start.fth`, the library and the first job joined by a newline.
+  for `/boot/start.fth`. It holds the first job alone on the direct boot.
+  The default boot prepends the library and a newline.
   A file a seed run reads has to be on the disk
   (`tinycc/one-boot-disk.py`), and the run may make only the system
   calls builder-hex0 answers (`tests/tinycc/seed-check.sh` checks the

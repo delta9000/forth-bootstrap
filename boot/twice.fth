@@ -1,15 +1,19 @@
-\ Inputs and constants are hexadecimal. Print 00 through 99 in decimal.
 : twice dup + ;
-: and nand dup nand ;
-: digit 30 + emit ;
+: times5 dup twice twice + ;
+: times10 times5 twice ;
+: negate dup nand 1 + ;
 
-\ Stack is remainder, tens. Stop when remainder - A is negative.
-: tens
-  over A - 8000 and ?exit
-  1 + swap A - swap tens ;
-: show 0 tens digit digit D emit A emit 20 emit ;
+\ Reading one byte later divides by 256. Zero the extra byte.
+0 4104 c!
+: high-byte 4096 ! 4097 @ ;
 
-15 twice show
+\ For even n from 0 to 98, 26*n / 256 rounds down to n / 10.
+: tens dup times5 times5 + high-byte ;
 
-\ Jump to CLI, HLT in the sector. See the end of fail in sector.s.
-7CB0 go
+\ The last VGA row alternates ASCII bytes with color bytes.
+: row24 757504 ;
+: show
+  dup tens dup 48 + row24 c!
+  times10 negate + 48 + row24 2 + c! ;
+
+21 twice show

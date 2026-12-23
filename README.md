@@ -1,15 +1,24 @@
 # forth-bootstrap
 
-An **854-byte Forth** runs a C compiler written in Forth. In one boot
-it builds the command runner, eleven tools and the first TinyCC.
-The build continues until TinyCC and its libraries match the bytes
-published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
+[One Forth dictionary](boot/README.md) takes us from the **512-byte
+boot sector** to TinyCC. The BIOS loads eleven Forth words. Source
+on disk adds a library and an x86 assembler. The assembler builds
+a kernel that can run programs and call back into the same Forth.
+A C compiler written in that Forth builds the command runner, eleven
+tools and the first TinyCC. TinyCC then builds its successors.
+The last two compilers and six libraries and startup files match the
+bytes published by [live-bootstrap](https://github.com/fosslinux/live-bootstrap).
 
-You can now [boot straight into Forth](boot/README.md). The BIOS
-loads a **512-byte Forth** that reads source from disk and assembles
-both a 3,568-byte kernel and the same 854-byte Forth in RAM. This
-route skips hex0 entirely. Try `python3 boot/build.py --run` to see
-it print 42, or use `tests/tinycc/one-boot-check.sh --forth` for TinyCC.
+```sh
+python3 boot/build.py --run
+```
+
+Watch the same program print 42, then 44. A counter in the dictionary
+survives both calls. [Run the full build](boot/README.md#reach-tinycc)
+with `--forth` to follow the dictionary through all fifteen jobs.
+This path uses no hex0 and needs no prebuilt Forth.
+
+## The default boot for comparison
 
 The default boot starts with builder-hex0's 512-byte sector.
 It assembles the rest of the kernel from hex0 text. The kernel's
@@ -88,10 +97,14 @@ book.
 ## What you trust
 
 The table describes the default boot. With `--forth`, GNU `as` and
-`ld` build the sector from [sector.s](boot/sector.s). The host uses
-Python to read the pinned live-bootstrap archive directly. The guest
-assembles the [adapted kernel](boot/kernel.fth) and [seed](boot/elf.fth)
-from source. The BIOS, CPU, emulator and source inputs still matter.
+`ld` build the sector from [sector.s](boot/sector.s). Python reads
+the pinned live-bootstrap archive to prepare the job. Forth text on
+disk includes 296 explicit instruction bytes in the words extending
+the sector and the source for an [adapted kernel](boot/kernel.fth).
+The BIOS, CPU, emulator and source inputs still matter. Both boots
+check the same 31 build products. The remaining export, `/seed-forth`,
+is the resident dictionary on the direct boot and the 854-byte ELF
+on the default boot.
 
 | What | Why it is there |
 |---|---|
@@ -110,7 +123,7 @@ Each directory has a README that says where to start.
 
 | Directory | What is in it |
 |---|---|
-| [`boot/`](boot/README.md) | The 512-byte Forth, the x86 assembler written in it, the kernel and seed sources, a model and guest checks |
+| [`boot/`](boot/README.md) | The Forth sector, its extensions, an assembler, the kernel, a model and guest checks |
 | `seed/` | `000-seed.hex0`, the i386 Forth written directly as annotated hex0 for the default route; `SPEC.md`; `build.sh`, which assembles it on the host |
 | `forth/` | `010-lib.fth`, the Forth library on the seed's 21 machine-code words; `020-cc-arena.fth`, the faster primitives and the compiler's arena; `layers.fth`, the compiler's load list; `CONTRACT.md`; `test-010-lib.fth`, the library's test |
 | `cc/` | the C compiler in Forth, loaded in numeric order (`030-cc-io.fth` to `119-cc-runtime.fth`), and the tests of its first layers |

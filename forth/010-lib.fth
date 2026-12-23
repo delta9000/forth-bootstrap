@@ -1,8 +1,9 @@
-\ forth/010-lib.fth — the Forth library on the i386 seed, built on its
-\ 21 machine-code words:
+\ forth/010-lib.fth — the library shared by the i386 seed and boot Forth.
+\ The default seed supplies these 21 words in machine code.
 \   dup drop swap >r r>   @ ! c@ c!   + nand 0= * /
 \   key token find   syscall6   state : ;
-\ Loaded before any Forth-level vocabulary.
+\ The boot sector and the Forth source it reads from memory supply
+\ the same words before loading this library.
 \
 \ The seed is a program for a processor in 32-bit mode whose cells are
 \ 8 bytes (seed/SPEC.md); forth/CONTRACT.md specifies this file.  The top
@@ -13,14 +14,18 @@
 \ line.
 \
 \ Conventions:
-\   - Up to the outer interpreter (interpret, further down) this file is
-\     read by the seed's own loop (seed/000-seed.hex0).  It knows
-\     words and unsigned decimal numbers, and \ comments; nothing else.
+\   - Until interpret takes over, the seed loop (seed/000-seed.hex0)
+\     or the boot loop reads this file.  Both understand words,
+\     unsigned decimal numbers and \ comments.
 \     So there are no ( ) comments, negative or hex numbers above the
 \     hand-over.  Characters use char / [char], so no ASCII code needs a
 \     comment to explain it.
 \   - No seed address is typed in: the sysvar cells are found from the
 \     seed's state word, and its words' xts with ' (tick).
+
+\ cell[] ( i arr -- addr )  Address of cell i of an array of 8-byte cells —
+\ how every parallel-array table (macros, symbols, ...) is indexed.
+: cell[]  swap 8 * + ;
 
 \ ===== Words the seed leaves to the library =====
 \ Each of these was machine code in an earlier seed and needs none.
@@ -657,8 +662,9 @@ immediate
 \ On builder-hex0 descriptor 0 is the boot disk's command stream.
 \ The seed reads the file named by its first argument.  On Linux use
 \     seed-forth forth/010-lib.fth JOB [ARG ...]
-\ In the boot, /boot/start.fth contains this library followed by the
-\ job that builds kaem.  Later runs name a job as argument 2.
+\ The seed reads this library and the kaem job from /boot/start.fth.
+\ The resident Forth reads only the job there.  Later runs name a job
+\ as argument 2.
 \ Memory comes from brk because builder-hex0's mmap returns 0.
 
 \ native! ( old new -- )  Make the word whose code is at old run new's code
@@ -693,7 +699,7 @@ immediate
   dup brk <> if, drop 0 then, ;          \ the kernel did not move it
 
 \ ----- Input -----
-\ input ( -- a )  the cell holding the descriptor the seed's key reads.
+\ input ( -- a )  the input cell, a memory pointer at boot or a file descriptor.
 \ argv ( -- a )   the cell holding the address of the kernel's argv[0] slot.
 : input  state 32 + ;
 : argv   state 40 + ;
@@ -752,9 +758,15 @@ variable key-byte
 
 \ The seed's token reads every byte through key's code, so sending key to
 \ file-key is all it takes.
-' key ' file-key native!
+' key constant key-xt
+' file-key constant file-key-xt
 
 \ include-job ( -- )  Read the file named by the second argument.
 \ With no second argument, keep reading the current file.
 : include-job  2 arg dup if, included exit, then, drop ;
-include-job
+
+\ ARGV is zero while the boot sector reads from memory. A process has
+\ an argument vector, so its first file can take over the same reader.
+: start-files
+  argv @ if, key-xt file-key-xt native! include-job then, ;
+start-files

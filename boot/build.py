@@ -8,16 +8,16 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-import model
-
 HERE = Path(__file__).resolve().parent
-SOURCES = ("assemble", "x86", "elf-words", "kernel", "elf", "handoff")
-FIRST_RECORD = 175 * 512
+SOURCES = ("primitives", "reader", "../forth/010-lib", "resume",
+           "assemble", "x86", "passes", "kernel", "handoff", "gate")
+# Four BIOS reads of 64 sectors each follow the sector loaded at reset.
+FIRST_RECORD = 257 * 512
 DISK_SIZE = 64 << 20
 
 
 def sector(out, assembler=None):
-    """Link absolute addresses for CS = DS = 0, IP = 7C00."""
+    """The BIOS loads this at physical address 7C00."""
     obj = out / "sector.o"
     if assembler is None:
         subprocess.run(["as", "--32", "--fatal-warnings", "-o", obj, HERE / "sector.s"],
@@ -38,14 +38,20 @@ def pinned(name, data):
 
 
 def source():
-    return b"".join((HERE / f"{name}.fth").read_bytes() for name in SOURCES)
+    parts = []
+    for name in SOURCES:
+        data = (HERE / f"{name}.fth").read_bytes()
+        if not data.endswith(b"\n"):
+            raise ValueError(f"{name}.fth needs a final newline")
+        parts.append(data)
+    return b"".join(parts)
 
 
 def prefix(first, text):
     if len(first) != 512 or first[510:] != b"\x55\xaa":
         raise ValueError("expected a 512-byte sector with the BIOS signature")
     if len(first) + len(text) >= FIRST_RECORD or b"\0" in text:
-        raise ValueError("need uninterrupted Forth text and a gap before sector 175")
+        raise ValueError("need uninterrupted Forth text and a gap before sector 257")
     return (first + text).ljust(FIRST_RECORD, b"\0")
 
 
@@ -54,10 +60,6 @@ def build(out, supplied=None):
     first = sector(out) if supplied is None else supplied.read_bytes()
     pinned("sector.bin", first)
     text = source()
-    # Independent host checks. Neither byte string goes into the disk.
-    image = model.assemble(text)
-    pinned("kernel.bin", image[:-854])
-    pinned("seed-forth", image[-854:])
     result = prefix(first, text)
     (out / "prefix.bin").write_bytes(result)
     return result
@@ -66,7 +68,8 @@ def build(out, supplied=None):
 def demo(start):
     program = (HERE / "answer.fth").read_bytes()
     header = f"src {len(program)} /answer.fth\n".encode()
-    return (start + header + program + b"/seed-forth /answer.fth\n").ljust(DISK_SIZE, b"\0")
+    command = b"/seed-forth /answer.fth\n"
+    return (start + header + program + command * 2).ljust(DISK_SIZE, b"\0")
 
 
 def console(folder, drive):
@@ -83,7 +86,8 @@ def run(image):
         (Path(d) / "demo.img").write_bytes(image)
         output = console(d, "file=demo.img,format=raw")
     # The demo leaves the disk alone. The kernel reports this after finishing.
-    expected = b"/seed-forth\n/answer.fth\n42\nBuild finished.\n"
+    call = b"/seed-forth\n/answer.fth\n"
+    expected = call + b"42\n" + call + b"44\nBuild finished.\n"
     if expected not in output:
         raise SystemExit(f"unexpected console output: {output[-500:]!r}")
     print(expected.decode(), end="")
@@ -99,6 +103,10 @@ def main():
     args = parser.parse_args()
     start = build(args.out, args.sector)
     if not args.prefix_only:
+        tiny = (HERE / "twice.fth").read_bytes()
+        if len(tiny) > 512:
+            raise ValueError("twice.fth exceeds one source sector")
+        (args.out / "twice.img").write_bytes(prefix(start[:512], tiny))
         disk = demo(start)
         dest = args.out / "demo.img"
         dest.write_bytes(disk)

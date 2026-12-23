@@ -7,12 +7,12 @@
 \      it into the 2 MiB cc-src-buf, which the lexer walks via peek/next.
 \   B. Accumulate the output ELF into cc-out-buf via emit-byte / 4le / 8le
 \      with patch-byte / patch-4le for back-fixups.
-\   C. Share identifier classifiers, cell[], cc-name-find and workspace allocation.
+\   C. Share identifier classifiers, cc-name-find and workspace allocation.
 \   D. Collect the input paths. The driver writes the finished output.
 \
 \ Depends on 010-lib.fth: constant, variable, create, allot, [lit], if,/then,/else,,
 \   begin,/while,/repeat,, exit,, +, -, /, =, >, >=, 0=, 0<, +!, !, @, c!, c@,
-\   drop, dup, over, swap, >r, r@, r>, read, write, open, close, bytes-eq;
+\   drop, dup, over, swap, >r, r@, r>, read, write, open, close, bytes-eq, cell[].
 \   020-cc-arena.fth: cc-src-pos, cc-src-line, cc-die, cc-check-cap.
 
 \ ===========================================================================
@@ -141,10 +141,6 @@ variable cc-out-pos
 \ ident-cont? ( c -- f )  ident-start? or digit.
 : ident-cont?
   dup ident-start?  swap digit? or ;
-
-\ cell[] ( i arr -- addr )  Address of cell i of an array of 8-byte cells —
-\ how every parallel-array table (macros, symbols, ...) is indexed.
-: cell[]  swap 8 * + ;
 
 \ cc-name-find ( a u addrs lens count -- i | -1 )  Look the name a u up in
 \ a table kept as two parallel arrays, addrs (where each name's bytes are)

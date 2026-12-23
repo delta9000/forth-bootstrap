@@ -634,7 +634,7 @@ create cc-label-fixup cc-label-cap [lit] 8 * allot
 create cc-label-switch-depth cc-label-cap [lit] 8 * allot
 variable cc-label-count
 
-\ Each table is indexed with cell[] (030).
+\ Each table is indexed with cell[] (010).
 : cc-label-vaddr-of   cc-label-vaddr cell[] @ ;              \ ( id -- vaddr )
 : cc-label-set-vaddr  cc-label-vaddr cell[] ! ;              \ ( v id -- )
 : cc-label-fixups     cc-label-fixup cell[] ;                \ ( id -- list-cell )

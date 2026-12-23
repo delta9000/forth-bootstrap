@@ -1,166 +1,132 @@
-# Boot straight into Forth
+# One Forth from the boot sector to TinyCC
 
-The BIOS loads [512 bytes](sector.s) and starts a 16-bit Forth.
-Its first input is the word `clear`. The next few lines teach it
-`and`, `negate`, `1+` and `1-`. By the time it reaches the kernel
-source, it knows how to encode x86 instructions.
+The BIOS loads [512 bytes](sector.s). Those bytes know eleven Forth
+words. From there, **one dictionary** grows to include a library, an
+assembler and a C compiler. The assembler builds a kernel. When the
+kernel needs to run Forth, it calls back into that dictionary.
 
-The only executable supplied to the guest is the sector. The kernel
-and the familiar 854-byte i386 Forth arrive as **Forth source**.
-The sector builds both in RAM. Neither the host nor the guest runs
-hex0 on this route.
-
-## Watch it print 42
-
-From the repository root, use Python 3, GNU binutils for x86 and
-`qemu-system-x86_64` with SeaBIOS. Allow 4 GiB for the guest. No
-submodules or downloads are needed for this example.
+Try it on x86 Linux with Python 3, GNU binutils and QEMU with SeaBIOS.
+Run the commands from the repository root. Allow 4 GiB for the guest.
 
 ```sh
 python3 boot/build.py --run
 ```
 
-The kernel runs one command, `/seed-forth /answer.fth`. It echoes
-the program name and argument on separate lines.
-
-```text
-/seed-forth
-/answer.fth
-42
-Build finished.
-```
-
-Which Forth added 21 to 21? [The program](answer.fth) defines
-`: twice dup + ;` and runs `21 twice`. The **i386 Forth** reads decimal
-numbers and gets 42. The sector reads hexadecimal numbers. With
-the same definition, it would leave `42` **in hex**, or 66 in decimal.
-
-The script writes `build-out/boot/sector.bin`, `prefix.bin` and
-`demo.img`. Use `--sector PATH` to supply a copy of the pinned sector
-and skip the assembler and linker. The script boots a temporary copy.
-On the raw console, the kernel also reports `ERROR: no hda writes!`
-after finishing. The demo prints to the screen and leaves the disk alone.
-
-### Can the sector do the addition on its own?
-
-Yes. Put [twice.fth](twice.fth) immediately after the same sector.
-Now the whole disk fits in **1 KiB**. It has no kernel or ELF.
-The sector reads `15` in hex, doubles it, then prints the two
-decimal digits. The program returns to the halt loop at `7CB0`.
-Press Ctrl+A, then X to leave QEMU.
-
-```sh
-cat build-out/boot/sector.bin boot/twice.fth > build-out/boot/twice.img
-truncate -s 1024 build-out/boot/twice.img
-qemu-system-x86_64 -accel tcg -nic none -m 32M -nographic -drive file=build-out/boot/twice.img,format=raw
-```
-
-Change `15 twice` to `16 twice` and rebuild those two sectors.
-Predict the output before booting again.
-
-## Follow one instruction
-
-Find `eax ebx mov,` in [kernel.fth](kernel.fth). It copies EBX into
-EAX. The three words run from left to right. All numbers below are hex.
-
-| Word | Stack after it runs | Bytes written |
-|---|---|---|
-| `eax` | `C0` | |
-| `ebx` | `C0 C3` | |
-| `mov,` | empty | `89 D8` |
-
-Read the definitions in [x86.fth](x86.fth).
+The kernel runs the same file twice. Will it print the same answer?
 
 ```forth
-: reg-no 7 and ;
-: modrm, reg-no 8 * + c, ;
-: mov, 89 c, modrm, ;
+: twice dup + ;
+create answers  21 twice ,  22 twice ,
+runs @ 1- answers cell[] @
 ```
 
-`mov,` writes the opcode `89`. Then `reg-no` extracts the low three
-bits of `C3`, giving 3. Multiply by 8 and add `C0` to get `D8`.
-That byte names both registers. The final `c,` writes it and advances
-the cursor by one.
+[The file](answer.fth) creates an array containing 42 and 44. The
+variable `runs` lives in the dictionary the sector built. Forth adds
+one to it each time the kernel calls back. The first call reads
+element zero and prints **42**. The second reads element one and
+prints **44**. Both calls create the array from scratch.
 
-What if an instruction jumps to a label we haven't read yet?
-[assemble.fth](assemble.fth) gives each label a cell in RAM. The
-first pass records addresses. [handoff.fth](handoff.fth) then rereads
-the disk from sector 1. The first word, `clear`, forgets compiled
-words but keeps the label cells. On this second pass every address
-is available. The size of each instruction stays fixed. At the end,
-`7E00 go` restores the boot drive number and jumps to the kernel.
+## Follow one word
 
-## Account for every byte
+Here is the first definition in [the shared library](../forth/010-lib.fth).
 
-| In the initial disk image | Contents |
-|---|---|
-| Sector 0 | 512 bytes including the disk packet, state and `55 AA` signature |
-| From sector 1 | 76,527 bytes of source, in [build order](build.py), followed by zero padding |
-| From sector 175 | Files and commands for the kernel, in a 64 MiB disk image |
-
-The source consists of [the emitter](assemble.fth), [x86 words](x86.fth),
-[ELF words](elf-words.fth), [the kernel](kernel.fth), [the seed](elf.fth)
-and [the handoff](handoff.fth). Concatenate the six files without separators.
-
-| RAM, inclusive | Purpose |
-|---|---|
-| `0600–07FF` | One input sector |
-| Below `7000` and `7800` | Data and return stacks, respectively |
-| `7C00–7DFF` | Boot Forth |
-| `7E00–8BEF` | Kernel, 3,568 bytes |
-| `8BF0–8F45` | i386 Forth, 854 bytes including ELF headers |
-| `9000–97FF` | Labels and assembler state |
-| `9800` upward | Dictionary and temporary token |
-
-The kernel registers the adjacent ELF as file 4, `/seed-forth`.
-The demo supplies one command. The full build supplies two.
-
-```text
-/seed-forth /boot/start.fth
-/x86/bin/kaem --verbose
+```forth
+: cell[]  swap 8 * + ;
 ```
 
-The [disk writer](../tinycc/one-boot-disk.py) joins the Forth library
-and the first compiler job to make the guest's `/boot/start.fth`.
+Give it an index and a base address. It returns the address of the
+indexed eight-byte cell. With 3 and 192 it gives 216.
 
-Both boot routes begin with 512 preassembled bytes. Counting that
-sector, the kernel it builds and the ELF gives **4,934 bytes** here,
-down from 5,462 with builder-hex0. The 528-byte saving is in the
-kernel. This measure excludes source text, temporary dictionary code,
-firmware and host tools.
+1. **Before the kernel runs**, [the assembler](x86.fth) uses that
+   calculation to pack a register number into an instruction.
+   In `eax ebx mov,`, the destination contributes hexadecimal `C0`
+   (192) and the source contributes 3. Putting 3 in bits 3 through 5
+   gives `D8` (216). The resulting instruction is `89 D8`.
+2. **After the kernel starts**, [the C compiler](../cc/040-cc-prep.fth)
+   calls the same code to clear each bucket in its macro table.
+   The index is now a bucket number and the base is the start of
+   the table. [The symbol table](../cc/070-cc-sym.fth) uses it too.
 
-## Check the handoff
+At no point does the guest assemble, load or run the 854-byte ELF
+used by the [default boot](../seed/README.md).
+
+## How the dictionary grows
+
+Read the files in [disk order](build.py). The BIOS sector reads
+256 more sectors into RAM, switches to 32-bit protected mode and
+begins interpreting the text there. Forth uses 64-bit cells from
+its first word. The top cell lives in EDX:EAX. A call pushes a
+zero and a 32-bit return address, so a return address fits in a
+cell too. Every ordinary word returns with `ret 4`.
+
+| Read this | What changes |
+|---|---|
+| [sector.s](sector.s) | `:` and `;` compile definitions. The other words are `dup swap @ ! c! + nand drop state`. |
+| [primitives.fth](primitives.fth) | `code:` makes a header. `c,` writes one byte of its body. This gives us multiplication, division, return-stack operations and a way to issue system calls. |
+| [reader.fth](reader.fth) | `token` reads through `key`. The new `:` uses it to read a name. The dictionary links still lead back into the sector. |
+| [010-lib.fth](../forth/010-lib.fth) | The sector compiles `cell[]` and eventually `interpret`. That word takes over the input loop. With no argument list yet, `key` keeps reading from RAM. |
+| [resume.fth](resume.fth) | Save the newest header, the end of the resident words and the address of `enter`. |
+| [assemble.fth](assemble.fth), [x86.fth](x86.fth) | Give the assembler its own `c,` and output cursor so that writing the kernel leaves the dictionary intact. |
+| [passes.fth](passes.fth), [kernel.fth](kernel.fth), [handoff.fth](handoff.fth) | Read the kernel twice. The first pass records label addresses. The second writes the final jump distances. Only the input and output cursors rewind. |
+| [gate.fth](gate.fth) | Return briefly to real mode for the kernel's BIOS setup. Jump to the kernel at `0x7E00`. |
+
+The kernel reads commands and files from sector 257 onward. File
+number 4, `/seed-forth`, has two uses. Executing it jumps to `enter`.
+Reading it copies the resident bytes beginning at `0x30000`, including
+the saved dictionary head in the last cell.
+
+### What a new job inherits
+
+A job gets fresh stacks and working memory. This matters because
+[the compiler](../forth/020-cc-arena.fth) speeds up library words by
+writing jumps to faster versions in that memory. Calling such a word
+after the kernel cleared its target would jump into zeros.
+
+So `resume` first undoes the jumps in reverse order and restores
+the literal compiler. It resets the dictionary head to the last
+resident definition. The assembler's private words disappear from
+lookup. New definitions begin at `0x0805A000` and link back to the
+resident words. The job gets its input through the same `key`, now
+redirected to a file. Each compiler job loads the C compiler again.
+The library was loaded once.
+
+The exported bytes of `/seed-forth` show the dictionary at the end
+of the last job. They can still contain jumps into that job. They
+are a snapshot for inspection and depend on the rest of guest RAM.
+
+## Check the boot
 
 ```sh
 python3 boot/test.py
 ```
 
-[The model](model.py) implements the small Forth independently. It
-checks stack use, initialized reads, the output bounds and every
-short jump. It requires both passes to write the entire image and to
-agree on all 257 label addresses. Its output is checked against
-[pinned digests](pins.sha256). The disk writer copies only the sector
-and the text into the prefix.
+- GNU `as` and, when installed, `llvm-mc` assemble the sector independently.
+  [The instruction check](asm_check.py) also assembles the comments
+  beside the 296 explicit machine-code bytes in the three files that
+  extend the sector. The source spells those bytes as numbers. Count
+  them when assessing how much low-level code you have to read.
+- QEMU runs [a short example](twice.fth) using the sector alone.
+  The test reads 42 from VGA memory. It also checks name lookup,
+  64-bit arithmetic and a name that crosses a disk sector.
+- [A separate model](model.py) checks the assembler's two passes and
+  short jumps. Before the processor changes the descriptor table,
+  the test compares all 3,597 kernel bytes and all 66 gate bytes
+  in guest RAM with the model. The model supplies no bytes to the disk.
+- Hardware breakpoints catch `cell[]` during assembly and in both
+  demo jobs. Each time the test follows its last call back to `+`
+  in the boot sector and checks the return address on the stack.
+  The test also injects one failed disk read and one
+  failed write and checks every byte of the disk after the retries.
 
-[The test](test.py) assembles the sector a second time with `llvm-mc`
-when available. It exercises word lookup, stack operations, malformed
-input and boundary cases in QEMU. A breakpoint at the first kernel
-instruction lets it compare all 4,422 bytes of guest RAM with the model
-before the kernel runs. Finally it injects a failed read and a failed
-write and checks the entire disk after both retries.
-
-The sector assumes trusted input and an x86 PC BIOS with extended disk
-reads. Names are case sensitive. A token has at most 63 bytes, followed
-by whitespace. Numbers use `0–9` and `A–F` and must fit in one 16-bit
-cell. A lone `\` starts a comment through the next newline. An unknown
-word, oversized token or number, exhausted dictionary, zero input byte
-or failed sector read prints `?` and halts. The sector does not protect
-the stacks, memory stores or jump targets. Run these images in QEMU.
+The build writes `sector.bin`, `prefix.bin`, `twice.img` and `demo.img`
+in `build-out/boot/`. Only the first two sectors of `twice.img` carry
+code or text. Keep the padding for the BIOS reads. To supply your own
+copy of the pinned sector, use `python3 boot/build.py --sector FILE --run`.
 
 ## Reach TinyCC
 
-Start with the same tools plus Git, Bash, coreutils and curl.
-Fetch only the source submodules and three pinned archives.
+Add Git, Bash, coreutils and curl. Fetch the source submodules and
+three pinned archives. No host Forth or hex0 is required.
 
 ```sh
 git submodule update --init vendor/stage0-posix vendor/mescc-tools
@@ -170,24 +136,50 @@ python3 tools/fetch-archives.py $(awk '{print $2}' tinycc/SOURCES)
 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth
 ```
 
-The host reads the pinned live-bootstrap archive to prepare the job
-and obtain the published checksums. The guest builds kaem, eleven
-tools and the first TinyCC. The [same checks](../tests/tinycc/one-boot-check.sh)
-apply to all 32 exports. Eight files, including `tcc-boot1` and the final
-`tcc`, must match live-bootstrap. The other 24, including the first
-two compilers, must match this repository's pins. The program named
-`hex0-export` is a [file copier](../tinycc/hex0-export.c) compiled from C
-in the guest. It writes the results over the front of the guest disk.
+The host reads live-bootstrap's archive to prepare a script and
+obtain the published checksums. The kernel's shell runs two commands.
 
-The logs, record list and hashes are under `build-out/boot/tinycc/`.
-Run the check without `--forth` for the [original route](../tinycc/README.md)
-and its additional prerequisites. Compare the two `export.sha256` files.
+```text
+/seed-forth /boot/start.fth
+/x86/bin/kaem --verbose
+```
 
-## Kernel provenance
+The first job builds kaem. Kaem calls Forth fourteen more times to
+build eleven installed tools, two early unpacking tools and the first
+TinyCC. TinyCC then builds its successors. The guest compiles
+[hex0-export](../tinycc/hex0-export.c), a file copier, and uses it
+to export the results over the front of its disposable disk.
+
+[The check](../tests/tinycc/one-boot-check.sh) compares 32 files.
+Eight, including `tcc-boot1` and the final `tcc`, must match
+live-bootstrap. Another 23 must match the same local pins used by
+the default boot. The remaining file is `/seed-forth`. The direct
+boot checks its [snapshot digest](pins.sha256) and [follows its
+links](snapshot.py) to verify that `runs` holds 15. The files and
+logs are in `build-out/boot/tinycc/`.
+
+To watch the calls yourself, run `python3 boot/trace.py` with those
+same sources. It finds `cell[]` by name on a short boot, then boots a
+fresh TinyCC disk under QEMU. It checks the caller, counter, address
+and bytes at the first call during assembly and in each job. It stops
+inside the TinyCC job. Use the full check above for the final outputs.
+
+## Machine assumptions
+
+This path targets QEMU with a PC BIOS, extended disk reads and fast
+A20. The sector assumes the BIOS preserves DS:SI, CX and DL on a
+successful read. The boot text occupies 109,215 bytes of a 128 KiB
+window at `0x40000`. The dictionary grows from `0x30000` toward it.
+The data stack grows down from `0x08059000`.
+
+Use trusted, well-formed input. Names are case sensitive. Tokens
+must occupy 1 to 255 bytes. The sector reads unsigned decimal modulo
+2⁶⁴ and treats bytes up to space as delimiters. A leading backslash
+skips through a required newline. End the source with whitespace and
+zero padding. The sector checks neither stack bounds nor the space
+between code and input. Malformed input can halt or corrupt the guest.
 
 The kernel adapts Richard Masters' [builder-hex0 stage 2](https://github.com/ironmeld/builder-hex0/blob/a2781242d19e6be891b453d8fa827137ab5db31a/builder-hex0-x86-stage2.hex0)
-under its [MIT license](LICENSE-kernel). It drops standalone boot support
-and the built-in hex0 assembler, registers the ELF directly and retains
-the sector-175 input stream. The BIOS error handlers use near calls,
-identify reads and writes and preserve the remaining sector count on
-retry. Writes request no extra BIOS flags.
+under its [MIT license](LICENSE-kernel). It retains the shell and
+system calls and replaces the hex0 startup with the resident Forth
+entry point. Its disk handlers preserve the sector count on retries.

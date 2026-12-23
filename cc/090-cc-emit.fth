@@ -41,9 +41,9 @@
 \ tests/cc/asm-check.py assembles the comments with GNU as and
 \ compares.
 \
-\ Depends on 020 (cc-die, cc-check-cap, cc-alloc), 030 (cc-emit-byte,
-\ cc-emit-4le, cell[]), 050 (cc-decode-escape) and 060 (ty-size,
-\ ty-unsigned?).
+\ Depends on 010 (cell[]), 020 (cc-die, cc-check-cap, cc-alloc),
+\ 030 (cc-emit-byte, cc-emit-4le), 050 (cc-decode-escape) and
+\ 060 (ty-size, ty-unsigned?).
 
 \ ===========================================================================
 \ Conditional / unconditional branches with rel32 fixups.
@@ -204,7 +204,7 @@ variable cc-bss-base-vaddr                       \ set by cc-finalize-globals
   swap cc-bss-pos +! ;
 
 \ cc-gfixup-add ( patch-offset slot -- )  Record a deferred global-vaddr fixup.
-\ Indexes its two parallel arrays with cell[] (030-cc-io.fth).
+\ Indexes its two parallel arrays with cell[] (010-lib.fth).
 : cc-gfixup-add                                    ( patch-off slot -- )
   cc-gfixup-count @ 1+ cc-gfixup-cap [lit] 81 cc-check-cap
   cc-gfixup-count @                                 ( patch-off slot i )

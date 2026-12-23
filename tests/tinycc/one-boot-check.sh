@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# tests/tinycc/one-boot-check.sh -- from the Forth seed to
-# live-bootstrap's tcc-0.9.26 on builder-hex0, in one QEMU boot, with only
-# stage 1 preassembled.
+# tests/tinycc/one-boot-check.sh -- from Forth to live-bootstrap's
+# tcc-0.9.26 in one QEMU boot.
 #
 #     tests/tinycc/one-boot-check.sh        (./check-all.sh step 15)
 #     I386_RUNNER=qemu-i386 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh
@@ -10,7 +9,9 @@
 #     QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth
 #
 # --forth replaces both hex0 stages and step 1 with boot/sector.s
-# and Forth text. It needs no host seed or builder-hex0 archive.
+# and Forth text. The kernel resumes the resident Forth with its library
+# already loaded, so /boot/start.fth contains just the first job.
+# This route needs no host seed or builder-hex0 archive.
 #
 # The default disk (tinycc/one-boot-disk.py) holds builder-hex0's two stages
 # and then only sources. The kernel's shell accepts one argument per
@@ -39,8 +40,10 @@
 #     builds on the host (tinycc/build-tools.sh,
 #     build-first-tcc.sh), so the seed on builder-hex0 and the seed on
 #     Linux compile the same bytes;
-#   - /seed-forth with tests/pins/seed.sha256. The default run also
-#     checks the copy assembled from hex0 on the host.
+#   - /seed-forth on the default route is the ELF seed. Check it and
+#     the copy assembled on the host against tests/pins/seed.sha256.
+#     With --forth, /seed-forth exposes the live dictionary at $30000.
+#     Check its bytes against the resident.bin pin in boot/pins.sha256.
 #
 # On the default route the host cuts /kaem.run from the pinned kaem files
 # (python3) of live-bootstrap's tree, which the seed-built tools of
@@ -191,8 +194,14 @@ check() {    # PATH WANT WORD NOTE: one line, WORD when PATH's sha256 is WANT
         bad=$((bad + 1))
     fi
 }
-echo "one-boot-check: the Forth seed assembled in the boot"
-check /seed-forth "$(cut -d' ' -f1 tests/pins/seed.sha256)" same tests/pins/seed.sha256
+if [ "$route" = Forth ]; then
+    echo "one-boot-check: the resident Forth dictionary at export time"
+    resident=$(sed -n 's|^\([0-9a-f]\{64\}\)  resident\.bin$|\1|p' boot/pins.sha256)
+    check /seed-forth "$resident" same "boot/pins.sha256 resident.bin"
+else
+    echo "one-boot-check: the Forth seed assembled in the boot"
+    check /seed-forth "$(cut -d' ' -f1 tests/pins/seed.sha256)" same tests/pins/seed.sha256
+fi
 echo "one-boot-check: what the seed compiled in the boot, against tests/pins/tinycc.sha256"
 check /x86/bin/kaem "$(pin tinycc/kaem)" "pin "
 for t in ungz untar; do
@@ -220,5 +229,12 @@ done
 check /usr/bin/hex0-export "$(pin tinycc/first/usr/bin/hex0-export)" "pin "
 [ "$checked" = "$(wc -l < "$OUT/export.list")" ] || fail "$checked files compared, $(wc -l < "$OUT/export.list") exported"
 [ "$bad" = 0 ] || fail "$bad file(s) differ (log: $OUT/boot.log)"
+if [ "$route" = Forth ]; then
+    python3 -I boot/snapshot.py "$OUT"
+fi
 echo "one-boot-check: OK, $checked files; live-bootstrap's published tcc-0.9.26 reached on $route"
-echo "  in one boot from sources with only stage 1 preassembled"
+if [ "$route" = Forth ]; then
+    echo "  in one boot from sources with only the 512-byte Forth sector preassembled"
+else
+    echo "  in one boot from sources with only stage 1 preassembled"
+fi

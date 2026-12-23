@@ -9,8 +9,9 @@ dictionary link (section 6).
 
 This document follows the default boot on builder-hex0, whose built-in
 hex0 assembler reads the seed source. The [direct Forth boot](../boot/README.md)
-builds the same ELF from Forth text. In both cases the seed loads
-the compiler that builds the first tcc.
+keeps its own dictionary in RAM. It shares the cell width, calling
+convention, library and C compiler described here. The ELF layout
+and startup below apply only to the default seed.
 `forth/CONTRACT.md` specifies the Forth files that are loaded on top of
 this seed, and the boot.
 

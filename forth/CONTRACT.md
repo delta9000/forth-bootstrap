@@ -474,12 +474,26 @@ seed. The seed builds kaem, which runs the rest of the build.
 `tests/tinycc/one-boot-check.sh` boots the disk and compares all 32
 exports (section 9).
 
-This section describes the default boot. With `--forth` the
-[sector Forth](../boot/README.md) and its source replace everything
-before sector 175. The kernel starts with the same 854-byte ELF
-registered as `/seed-forth`. The stream omits the `/seed` directory,
-`/seed/000-seed.hex0` and the `hex0` command. The first Forth job,
-kaem script and export checks are unchanged.
+This section follows the default boot. On the [direct Forth
+boot](../boot/README.md), `--forth` selects a different startup.
+
+- Sector 0 starts a dictionary. Sectors 1 through 256 carry Forth
+  source and padding. The library's `interpret` takes over while
+  INPUT still points into this text. With ARGV zero, `start-files`
+  leaves the memory reader in place.
+- The shell reads records from sector 257. It skips the hex0
+  command. Executing file 4 (`/seed-forth`) jumps to the resident
+  `enter` with the usual argument stack. The kernel supplies fresh
+  job memory. `resume` removes old code redirects, resets the
+  literal compiler, restores the saved dictionary head, and sets
+  HERE to `0x0805A000`. It opens argument 1 and increments `runs`.
+  With ARGV set, `start-files` redirects `key` to `file-key` and
+  includes argument 2 when present.
+- The library stays resident. `/boot/start.fth` holds just the kaem
+  job. The same 31 build products are checked. Reading file 4 gives
+  a separate snapshot of the dictionary from `0x30000` up to the
+  saved end. Its final cell is the saved header address. The host
+  checks its digest and follows its links to verify `runs` equals 15.
 
 ### 7.1 The disk
 

@@ -1,6 +1,6 @@
 \ 070-cc-sym.fth — symbol table for the C-subset compiler.
 \
-\ Ten parallel arrays indexed by symbol id (cell[], 030-cc-io.fth):
+\ Ten parallel arrays indexed by symbol id (cell[], 010-lib.fth):
 \   cc-sym-name-addr [id] : pointer into cc-src-buf where the name begins
 \   cc-sym-name-len  [id] : length of the name in bytes
 \   cc-sym-kind      [id] : sk-* (global/local/func/struct/enum/typedef)
@@ -21,8 +21,8 @@
 \ pop restores it, discarding all symbols added since the matching push).
 \
 \ Depends on 010-lib.fth (constant, variable, create, allot, [lit], if,/then,,
-\   0=, 1+, !, @, +!, -!, drop, swap, >r, r@, r>), 020-cc-arena.fth (cc-die,
-\   cc-check-cap) and 030-cc-io.fth (cell[], cc-name-find).
+\   0=, 1+, !, @, +!, -!, drop, swap, >r, r@, r>, cell[]), 020-cc-arena.fth
+\   (cc-die, cc-check-cap) and 030-cc-io.fth (cc-name-find).
 
 [lit] 8192 constant cc-sym-cap
 

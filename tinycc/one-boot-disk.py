@@ -8,16 +8,17 @@ and scripts.
     python3 -I tinycc/one-boot-disk.py OUT PREFIX --forth
 
 With --forth, PREFIX already contains the Forth sector and the source
-it reads, padded to sector 175. Omit the hex0 input file and command.
+it reads, padded to sector 257. Omit the hex0 input file and command.
 Read the pinned live-bootstrap tarball directly so no host seed is needed.
 
 Run from the repository root.  OUT is a directory; STAGE1 is builder-hex0's
 stage 1 as hex0-seed assembled it.  forth/CONTRACT.md, section 7, is
 the design.  Writes into OUT:
 
-start.fth  /boot/start.fth, the library followed by the job that builds
-    kaem.  The shell can pass only one argument to the seed.  Later runs
-    use this same library with a second argument naming their own job.
+start.fth  /boot/start.fth contains the job that builds kaem.
+    The default boot prepends the library because the shell can pass
+    only one argument. With --forth the library is already resident.
+    Later runs use argument 2 to select their job.
 
 one-boot.kaem  /kaem.run, in this order:
       live-bootstrap's variables (steps/env, seed/seed.kaem);
@@ -52,9 +53,9 @@ distfiles.SHA256SUM  tinycc/SOURCES with the archives' paths in the boot.
 
 export.list  the files the boot exports, one per line, for the check.
 
-disk.img  the disk, laid out as live-bootstrap's lib/generator.py lays it
-    out: STAGE1, the stage-2 hex0 source, zeros to sector 175, the items,
-    zeros to 64 MiB.
+disk.img  On the default route, STAGE1 and the stage-2 hex0 source
+    are padded to sector 175. With --forth the prefix ends at sector
+    257. Append the items and pad to 64 MiB on either route.
 """
 import os, sys, tarfile
 
@@ -274,7 +275,7 @@ def items(out, roots, forth):
 def image(stage1, lst, forth):
     img = bytearray(open(stage1, "rb").read())
     if forth:
-        assert len(img) == 175 * 512, "wrong Forth prefix length"
+        assert len(img) == 257 * 512, "wrong Forth prefix length"
     else:
         img += open(f"{IN}/{BH}/builder-hex0-x86-stage2.hex0", "rb").read()
         assert len(img) <= 175 * 512, "the two stages pass sector 175"
@@ -300,8 +301,10 @@ def main():
     forth = len(sys.argv) == 4
     os.makedirs(out, exist_ok=True)
     with open(f"{out}/start.fth", "wb") as f:
-        f.write(open("forth/010-lib.fth", "rb").read())
-        f.write(b"\n")
+        # The resident Forth has already loaded the library from sector 1.
+        if not forth:
+            f.write(open("forth/010-lib.fth", "rb").read())
+            f.write(b"\n")
         f.write(open("tinycc/jobs/build-kaem.fth", "rb").read())
     if forth:
         job, roots = from_archive(out)
