@@ -517,9 +517,9 @@ variable cc-switch-type           \ promoted controlling type
   cc-last-expr-type @ cc-unary-type cc-switch-type !
   [char] ) cc-expect-punct-c
 
-  \ Save the outer edi:esi, then move the scrutinee into it.  Mark the switch open so
-  \ return/continue/goto inside the body emit a balancing pop (see
-  \ cc-emit-switch-unwind).
+  \ Save the outer edi:esi, then load the switch expression's value.
+  \ Count this level for return and continue (cc-emit-switch-unwind)
+  \ and for jumps between switch depths (cc-native-goto-adjust).
   cc-emit-push-edi:esi
   cc-emit-mov-edi:esi-edx:eax
   [lit] 1 cc-switch-depth +!
@@ -620,11 +620,11 @@ variable cc-switch-type           \ promoted controlling type
 \ Labels are function-local.  We use parallel arrays similar to cc-sym, sized
 \ for 64 labels.  The count resets on function entry.
 \
-\ Each label tracks:
-\   cc-label-name-addr [id] : pointer into cc-src-buf where name begins
-\   cc-label-name-len  [id] : length
-\   cc-label-vaddr     [id] : 0 if undefined, else absolute vaddr of the label
-\   cc-label-fixup     [id] : head-pointer of forward-jmp fixup list (0 = none)
+\ Five arrays share the same label id. The first two give the name's
+\ address in cc-src-buf and its length. The third gives the label's
+\ virtual address, or zero until the definition. The fourth holds the
+\ head of the list of forward jumps, or zero for an empty list. The
+\ last records the switch depth at the definition.
 
 [lit] 64 constant cc-label-cap
 create cc-label-name-addr cc-label-cap [lit] 8 * allot
@@ -653,8 +653,8 @@ variable cc-label-count
   r@ cc-label-name-len  cell[] !                  \ store len
   r@ cc-label-name-addr cell[] !                  \ store addr
   [lit] 0 r@ cc-label-set-vaddr                   \ vaddr := 0
-  [lit] 0 r@ cc-label-fixups !
-  [lit] 0 r@ cc-label-switch-depth cell[] !                    \ fixup-list := 0
+  [lit] 0 r@ cc-label-fixups !                    \ empty list
+  [lit] 0 r@ cc-label-switch-depth cell[] !        \ initial depth
   [lit] 1 cc-label-count +!
   r> ;
 
@@ -671,7 +671,7 @@ variable cc-label-count
   then, ;
 
 \ cc-define-label ( name-addr name-len -- )
-\ Bind the label to the current cc-out-pos and resolve any forward refs.
+\ Record the label's current virtual address and switch depth.
 \ Dies with code 172 on a duplicate definition.
 : cc-define-label                                 ( a u -- )
   cc-label-find-or-create                         ( id )
@@ -686,12 +686,12 @@ variable cc-label-count
   \ Forward gotos use end-of-function switch-stack trampolines.
   r> drop ;
 
-\ cc-parse-goto-stmt ( -- )  "goto" already consumed.  Grammar:  goto IDENT ;
-\
-\ If the target label is already defined, emit an absolute backward jmp.
-\ Otherwise emit a forward-jmp placeholder and prepend its rel32-fixup-offset
-\ to the label's fixup list (resolved when the label is defined).
-\ Adjust saved switch registers to the destination's lexical depth.
+\ For a known label, adjust the saved pairs and emit E9 rel32.
+\ For a forward goto, save a 24-byte entry with the patch offset,
+\ source depth and link to the next entry. After the epilogue,
+\ cc-native-finish-gotos patches each jump to a short sequence that
+\ adjusts the stack and jumps to the label.
+\ See cc-parse-goto-stmt below for the two paths.
 : cc-native-goto-adjust ( source-depth target-depth -- )
   - dup 0< if,
     [lit] 0 swap -

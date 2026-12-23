@@ -317,22 +317,22 @@ variable cc-cast-desc                              \ struct TAG's descriptor, or
 \ ===========================================================================
 \ Switch-scrutinee unwind
 \ ===========================================================================
-\ cc-parse-switch (112-cc-stmt.fth) parks the outer edi:esi with
-\ `push edi:esi` and restores it with `pop edi:esi` at the switch's end
-\ label.  Any statement that jumps out of the switch body without passing
-\ the end label — return, continue, goto — must first emit compensating
-\ pops, or each traversal leaks 8 bytes of stack per open switch (and
-\ return hands the caller its own switch's scrutinee overwritten).
+\ cc-parse-switch (112-cc-stmt.fth) saves edi:esi on the stack before
+\ putting the switch expression's value in that pair. The end label
+\ restores the saved pair. A jump that bypasses the end label has to
+\ account for the saved eight bytes. A break targeting the end label
+\ gets the normal restore.
 \
-\ cc-switch-depth counts the switches lexically open at the current parse
-\ point; cc-loop-switch-depth snapshots it at the innermost enclosing loop.
-\   return:    pop cc-switch-depth times (every open switch in the function),
-\   continue:  pop (cc-switch-depth - cc-loop-switch-depth) times (the
-\              switches between the statement and the loop it continues),
-\   goto:      pop cc-switch-depth times — correct for labels outside any
-\              switch; goto to a label INSIDE a switch is unsupported.
-\ break needs nothing: it targets the innermost loop or switch end label,
-\ so it never jumps across a scrutinee push.
+\ cc-switch-depth counts the switches open at this point in the source.
+\ cc-loop-switch-depth records the depth at the innermost loop.
+\
+\ A return pops one saved edi:esi pair for each open switch.
+\ A continue restores only the pairs saved since the loop began.
+\ A goto uses cc-native-goto-adjust in 112. Compare the switch depth
+\ at the jump with the depth at the label. Pop one pair for each level
+\ up, push one for each level down, and do nothing at equal depths.
+\ For example, a jump from depth 3 to depth 1 needs two pops.
+\ Forward jumps get this adjustment at the end of the function.
 variable cc-switch-depth
 variable cc-loop-switch-depth
 
@@ -346,12 +346,12 @@ variable cc-loop-switch-depth
   repeat,
   drop ;
 
-\ cc-parse-return ( -- )  "return" already consumed; parse [expr] ';'.
-\ Bare `return;` (no expression) is legal C — emit edx:eax := 0 + epilogue.
-\ Peek the next token: if it's ';' the peek already consumed it, so do NOT
-\ call cc-expect-punct-c again.  Otherwise putback and parse the expression.
-\ Either way, unwind any open switch scrutinees so edi:esi is restored before
-\ the epilogue's ret.
+\ cc-parse-return ( -- )  The parser has consumed the return keyword.
+\ A bare return consumes the semicolon and emits code to zero edx:eax.
+\ Otherwise put the token back, parse the expression and emit the
+\ conversion to the declared return type. Both paths restore all saved
+\ switch registers before the epilogue. Only the expression path still
+\ needs to consume the semicolon.
 : cc-parse-return
   cc-next-token-keep
   tok-kind @ tk-punct = tok-num @ [char] ; = and if,
