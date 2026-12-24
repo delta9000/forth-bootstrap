@@ -18,7 +18,7 @@
 #
 # Limits.  Every program runs on the host's Linux kernel
 # through its 32-bit (IA32) support, not on builder-hex0, and the host's
-# bash stands in for kaem; tests/tinycc/one-boot-check.sh is the run
+# bash stands in for kaem; tests/tinycc/one-boot-check.sh --hex0 is the run
 # on builder-hex0.  The other programs the kaem text calls (stage0's catm,
 # chmod, cp, match, mkdir, rm, sha256sum, ungz, untar; live-bootstrap's
 # checksum-transcriber and simple-patch) are built from their C by the

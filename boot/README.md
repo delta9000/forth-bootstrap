@@ -11,7 +11,7 @@ The 512 bytes count the executable code supplied on disk. The
 BIOS, the machine running the build, the host tools and the input
 sources also enter into [what you trust](../README.md#what-you-trust).
 
-Try it on x86 Linux with Python 3, GNU binutils and QEMU with SeaBIOS.
+Try it on x86 Linux with Python 3.11+, GNU binutils and QEMU with SeaBIOS.
 Run the commands from the repository root. Allow 4 GiB for the guest.
 
 ```sh
@@ -31,6 +31,47 @@ variable `runs` lives in the dictionary the sector built. Forth adds
 one to it each time the kernel calls back. The first call reads
 element zero and prints **42**. The second reads element one and
 prints **44**. Both calls create the array from scratch.
+
+## Run one exercise
+
+[lesson.py](lesson.py) makes a temporary disk, boots it with QEMU
+system emulation and watches the guest through a private debugger
+pipe. Each invocation starts over. Run trusted programs only. QEMU
+has no network card and sees just the temporary disk.
+
+| Command after `python3 boot/lesson.py` | What the guest does |
+|---|---|
+| `sector FILE` | Read the Forth text directly after the sector. |
+| `primitives FILE` | Read [primitives.fth](primitives.fth) and [reader.fth](reader.fth) first. |
+| `run FILE` | Assemble the kernel, then run a Forth job with the resident library. |
+| `build FILE -o OUT` | Run a teaching compiler written in Forth. It reads `/input` and writes `/out`. Run the result in the same boot. |
+| `cc FILE -o OUT [--run]` | [Load all compiler layers](lesson.fth) and compile a C file. Add `--run` to execute it in this boot. |
+| `exec FILE` | Load an i386 executable on a fresh disk and run it. |
+
+Use `-` for source on standard input with `sector`, `primitives`,
+`run` or `cc`. With `build` standard input supplies the bytes of
+`/input`. An interactive terminal gives an empty file. Use
+`--include PATH` once per extra file. The guest sees each basename
+under `/` for Forth or beside `/src/input.c` for C. The runner puts
+the compiler layers named in the job on disk. Only Forth decides
+which files to open.
+
+The first two commands check the sector digest, stop at `hlt` and
+read the data stack from the saved pointer below the scanner's
+return address. The runner omits the dummy cell and prints the
+unsigned values, top last. It also checks that scanning reached
+the padding, the return stack balanced and compile mode ended.
+The sector itself makes no such report.
+
+For the other commands the runner also verifies the kernel digest
+in RAM before starting it. It gets breakpoint addresses from the
+labels the Forth assembler filled in. At `write` it copies the
+bytes sent to file 1 or 2. At `exit` it reads the low byte of EBX.
+These exercises run one process at a time. `run` returns the job's
+status. A successful compiler job leaves `/out` in the guest's
+file table. The runner copies that file to `OUT` and reports its
+length. When asked to run the program, it prints `exit N` and
+returns zero. The host never executes `OUT`.
 
 ## Follow one word
 
@@ -52,9 +93,6 @@ indexed eight-byte cell. With 3 and 192 it gives 216.
    calls the same code to clear each bucket in its macro table.
    The index is now a bucket number and the base is the start of
    the table. [The symbol table](../cc/070-cc-sym.fth) uses it too.
-
-At no point does the guest assemble, load or run the 854-byte ELF
-used by the [default boot](../seed/README.md).
 
 ## How the dictionary grows
 
@@ -148,20 +186,21 @@ BIOS reads. To supply your own copy of the pinned sector, use
 ## Reach TinyCC
 
 Add Git, Bash, coreutils and curl. Fetch the source submodules and
-three pinned archives. No host Forth or hex0 is required.
+three pinned archives. There is no host Forth to install.
 
 ```sh
 git submodule update --init vendor/stage0-posix vendor/mescc-tools
 git -C vendor/stage0-posix submodule update --init M2libc mescc-tools-extra
 git -C vendor/mescc-tools submodule update --init M2libc
-python3 tools/fetch-archives.py $(awk '{print $2}' tinycc/SOURCES)
-./check-all.sh --forth
+python3 tools/fetch-archives.py
+./check-all.sh
 ```
 
 This checks prerequisites, tests the record reader and disk writer,
-runs `python3 boot/test.py` and boots through TinyCC. It uses QEMU's
-TCG by default. For just the TinyCC boot and its output checks, run
-`QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth`.
+checks the library and compiler instructions, runs `python3 boot/test.py`
+and runs `./test.sh` before booting through TinyCC. QEMU uses TCG
+by default. For just the TinyCC boot and its output checks, run
+`tests/tinycc/one-boot-check.sh`.
 
 The host reads live-bootstrap's archive to prepare a script and
 obtain the published checksums. Starting at sector 257, the
@@ -174,10 +213,9 @@ obtain the published checksums. Starting at sector 257, the
 ```
 
 The first call reads `/boot/start.fth`, which contains just the
-[kaem job](../tinycc/jobs/build-kaem.fth). The default boot prepends
-the library to that file. Here it already lives in the dictionary.
-Kaem calls `/seed-forth` fourteen more times with the same first
-argument. A second argument names the job to run first, so these
+[kaem job](../tinycc/jobs/build-kaem.fth). The library already
+lives in the dictionary. Kaem calls `/seed-forth` fourteen more
+times with the same first argument. A second argument names the job to run first, so these
 calls build eleven installed tools, two early unpacking tools and
 the first TinyCC without rebuilding kaem.
 
@@ -189,17 +227,17 @@ to export the results over the front of its disposable disk.
 commands and four archive checks in the console log. It requires all
 32 nonempty exports in order, followed by `end` and a newline.
 Eight, including `tcc-boot1` and the final `tcc`, must match
-live-bootstrap. Another 23 must match the same local pins used by
-the default boot. The remaining file is `/seed-forth`. The direct
-boot checks its [snapshot digest](pins.sha256) and [follows its
-links](snapshot.py) to verify that `runs` holds 15. The files and
+live-bootstrap. Another 23 must match the [local pins](../tests/pins/tinycc.sha256).
+For the remaining file, `/seed-forth`, the host checks the
+[snapshot digest](pins.sha256) and [follows its links](snapshot.py) to verify that `runs` holds 15. The files and
 logs are in `build-out/boot/tinycc/`.
 
-Want to use the compiler you just built? Install QEMU user emulation
-and run `python3 tests/tinycc/answer.py` on your own successful build.
+Want to use the compiler you just built? Run `python3 tests/tinycc/answer.py` on your own successful build.
 It checks the final compiler, startup files and libraries against the
-published digests. Then it runs that compiler under `qemu-i386` to
-build and run a C version of `21 twice`. Expect exit status 42.
+published digests. In a fresh boot [this Forth job](../tests/tinycc/answer.fth)
+passes the compiler its arguments with `execve`. TinyCC links a C
+version of `21 twice` with the exported startup code and libraries.
+The kernel runs the result. Expect exit status 42.
 
 To watch the calls, run `python3 boot/trace.py` with those same
 sources. The debugger finds `cell[]` by name on a short boot. Then
@@ -227,8 +265,10 @@ check above to follow the later builds and verify the exported files.
 
 This path targets QEMU with a PC BIOS, extended disk reads and fast
 A20. The sector saves the 16-bit general registers around each read.
-The BIOS must preserve DS. The boot text occupies 110,232 bytes of
-a 128 KiB window at `0x40000`. The dictionary grows from `0x30000`
+The BIOS must preserve DS. The boot text occupies 110,029 bytes of
+a 128 KiB window at `0x40000`. To count it after an edit, run
+`python3 -c "from boot.build import source; print(len(source()))"`.
+The dictionary grows from `0x30000`
 toward it. The data stack grows down from `0x08059000`.
 
 Use trusted, well-formed input. Balance both stacks and keep growing

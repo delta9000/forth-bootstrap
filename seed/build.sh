@@ -4,7 +4,7 @@
 # the file it writes is an i386 ELF, which needs the host kernel's IA32
 # support to run.
 #
-# In the boot the same source is assembled by builder-hex0's built-in hex0
+# In the appendix boot the same source is assembled by the built-in hex0
 # command; the two results must be equal byte for byte.  Any hex0 assembler
 # gives the same bytes, for instance
 # `sed 's/[;#].*$//g' seed/000-seed.hex0 | xxd -r -p`.

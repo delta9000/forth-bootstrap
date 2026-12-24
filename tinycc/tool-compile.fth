@@ -2,7 +2,7 @@
 \ M2libc: a source-preparation tool, kaem, or a test.
 \
 \ The caller is tinycc/jobs/tool.fth, tinycc/jobs/build-kaem.fth or
-\ tests/cc/job.fth.  Each loads forth/layers.fth, defines tool-output
+\ boot/lesson.fth or tests/cc/job.fth. Each loads forth/layers.fth, defines tool-output
 \ to return the NUL-terminated output path, gives the unit's name to
 \ cc-prep-source-name for quoted includes and lists the C inputs with
 \ cc-input-file.  This driver uses M2libc's include paths and writes

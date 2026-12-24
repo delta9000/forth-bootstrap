@@ -1,38 +1,33 @@
 #!/usr/bin/env python3
-"""Write builder-hex0's disk for the one-boot TinyCC step.
+"""Write the one-boot TinyCC disk, starting with the Forth sector.
 
-The host supplies stage 1 in executable form and the rest as sources
-and scripts.
+    python3 -I tinycc/one-boot-disk.py OUT PREFIX
+    python3 -I tinycc/one-boot-disk.py OUT STAGE1 --hex0
 
-    python3 -I tinycc/one-boot-disk.py OUT STAGE1
-    python3 -I tinycc/one-boot-disk.py OUT PREFIX --forth
+PREFIX holds the Forth sector and the source it reads, padded to sector
+257. Read the pinned live-bootstrap tarball directly. --forth still
+selects this route explicitly. The alternative uses the stage-1 image
+described in APPENDIX.md.
 
-With --forth, PREFIX already contains the Forth sector and the source
-it reads, padded to sector 257. Omit the hex0 input file and command.
-Read the pinned live-bootstrap tarball directly so no host seed is needed.
-
-Run from the repository root.  OUT is a directory; STAGE1 is builder-hex0's
-stage 1 as hex0-seed assembled it.  forth/CONTRACT.md, section 7, is
-the design.  Writes into OUT:
+Run from the repository root. OUT is a directory. Writes into OUT:
 
 start.fth  /boot/start.fth contains the job that builds kaem.
-    The default boot prepends the library because the shell can pass
-    only one argument. With --forth the library is already resident.
-    Later runs use argument 2 to select their job.
+    The library is already resident. Only --hex0 prepends the library
+    to this file. Later runs use argument 2 to select their job.
 
 one-boot.kaem  /kaem.run, in this order:
       live-bootstrap's variables (steps/env, seed/seed.kaem);
-      ours: every seed run, which must come before the first cd because
-          the Forth files name each other relative to / and builder-hex0
-          cannot change directory back to /.  The seed builds the tools as
+      ours: the Forth jobs, which must come before the first cd because
+          the Forth files name each other relative to / and the kernel
+          cannot change directory back to /. Forth builds the tools as
           tinycc/build-tools.sh orders them (stock ungz and untar unpack
           live-bootstrap's archive, which holds simple-patch's source; the
           patched ungz and untar unpack it again), then the tools prepare
           the first tcc's sources in / as tinycc/build-first-tcc.sh
-          does in build-out/tcc-sources, and the seed compiles the
+          does in build-out/tcc-sources, and Forth compiles the
           first tcc to /usr/bin/tcc-mes;
       live-bootstrap's text, cut from steps/mes-0.28/pass1.kaem and
-          steps/tcc-0.9.26/pass1.kaem (build-out/tinycc/lb/) at marker
+          steps/tcc-0.9.26/pass1.kaem at marker
           lines that must each occur once: the markers
           tinycc/lb-replay.sh cuts at on the host, except that the boot
           resumes tcc-0.9.26 at "# test tcc-mes", past the cp and chmod
@@ -41,21 +36,19 @@ one-boot.kaem  /kaem.run, in this order:
           MesCC commands and the cp and chmod that install their tcc-mes;
       ours: copies of what tcc-mes made, the exporter, and the export.
 
-one-boot.list  what follows builder-hex0's two stages on the disk,
+one-boot.list  what follows the boot prefix on the disk,
     one item per line:
         d PATH        a directory: "src 0 PATH"
         f PATH NAME   the host's file PATH as "src SIZE NAME" and its bytes
-        x LINE        LINE itself, a command for builder-hex0's shell
-    The built-in hex0 assembles the seed.  The seed compiles kaem,
-    which runs /kaem.run by default.
+        x LINE        LINE itself, a command for the guest shell
+    Forth compiles kaem, which runs /kaem.run by default.
 
 distfiles.SHA256SUM  tinycc/SOURCES with the archives' paths in the boot.
 
 export.list  the files the boot exports, one per line, for the check.
 
-disk.img  On the default route, STAGE1 and the stage-2 hex0 source
-    are padded to sector 175. With --forth the prefix ends at sector
-    257. Append the items and pad to 64 MiB on either route.
+disk.img  Append the items at sector 257 (175 with --hex0), then
+    pad to 64 MiB.
 """
 from hashlib import sha256
 import os, sys, tarfile
@@ -109,7 +102,7 @@ def cut(text, start, stop):
     return text[i:text.index(stop, i)]
 
 
-def seed_runs():
+def forth_jobs():
     """Our lines of /kaem.run that come before the first cd: the tools, the
     first tcc's sources and the first tcc."""
     get_lb = [f"--file ${{DISTFILES}}/{LB}.tar.gz --output /tmp/live-bootstrap.tar",
@@ -165,8 +158,8 @@ def script(lines):
     ours = ["set -ex", "ARCH=x86", "ARCH_DIR=x86"]
     theirs = env + seed
     out = ours + theirs
-    out += seed_runs()
-    assert not any(l.split()[0] == "cd" for l in out), "a cd before the last seed run"
+    out += forth_jobs()
+    assert not any(l.split()[0] == "cd" for l in out), "a cd before the last Forth job"
     # ours: the files of live-bootstrap's archive that pass1.kaem reads,
     # copied to where it reads them
     out += [f"cp /{LB}/steps/tcc-0.9.26/{f} ${{SRCDIR}}/tcc-0.9.26/{f}" for f in STEP_FILES]
@@ -289,8 +282,8 @@ def items(out, roots, forth):
     return [f"d {d}" for d in dirs] + [f"f {p} {n}" for p, n in files] + commands
 
 
-def image(stage1, lst, forth):
-    img = bytearray(open(stage1, "rb").read())
+def image(prefix, lst, forth):
+    img = bytearray(open(prefix, "rb").read())
     if forth:
         assert len(img) == 257 * 512, "wrong Forth prefix length"
     else:
@@ -312,10 +305,10 @@ def image(stage1, lst, forth):
 
 
 def main():
-    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--forth"]):
-        sys.exit("usage: one-boot-disk.py OUT STAGE1 | OUT PREFIX --forth")
-    out, stage1 = sys.argv[1:3]
-    forth = len(sys.argv) == 4
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--forth"], ["--hex0"]):
+        sys.exit("usage: one-boot-disk.py OUT PREFIX [--forth] | OUT STAGE1 --hex0")
+    out, prefix = sys.argv[1:3]
+    forth = sys.argv[3:] != ["--hex0"]
     sources = check_archives()
     os.makedirs(out, exist_ok=True)
     with open(f"{out}/start.fth", "wb") as f:
@@ -340,7 +333,7 @@ def main():
     with open(f"{out}/one-boot.list", "w") as f:
         f.write("\n".join(lst) + "\n")
     with open(f"{out}/disk.img", "wb") as f:
-        f.write(image(stage1, lst, forth))
+        f.write(image(prefix, lst, forth))
     n = sum(l.startswith("d ") for l in lst)
     count = sum(l.startswith("f ") for l in lst)
     print(f"one-boot-disk: {n} directories, {count} input files")

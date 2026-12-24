@@ -1,12 +1,12 @@
-\ forth/010-lib.fth — the library shared by the i386 seed and boot Forth.
-\ The default seed supplies these 21 words in machine code.
+\ forth/010-lib.fth — the library built before the kernel starts.
+\ The sector, primitives.fth and reader.fth supply these 21 words.
 \   dup drop swap >r r>   @ ! c@ c!   + nand 0= * /
 \   key token find   syscall6   state : ;
-\ The boot sector and the Forth source it reads from memory supply
+\ The standalone i386 program described in the appendix supplies
 \ the same words before loading this library.
 \
-\ The seed is a program for a processor in 32-bit mode whose cells are
-\ 8 bytes (seed/SPEC.md); forth/CONTRACT.md specifies this file.  The top
+\ The processor runs in 32-bit mode. Forth cells are
+\ 8 bytes. See forth/CONTRACT.md for this file. The top
 \ of the data stack is the register pair edx:eax (eax the low half), esi
 \ is the data-stack pointer, and a call pushes a zero before its return
 \ address, so that a return address is a cell as well.  The last section
@@ -14,8 +14,8 @@
 \ line.
 \
 \ Conventions:
-\   - Until interpret takes over, the seed loop (seed/000-seed.hex0)
-\     or the boot loop reads this file.  Both understand words,
+\   - Until interpret takes over, the sector reads this file.
+\     The sector and the standalone program both understand words,
 \     unsigned decimal numbers and \ comments.
 \     So there are no ( ) comments, negative or hex numbers above the
 \     hand-over.  Characters use char / [char], so no ASCII code needs a
@@ -89,7 +89,7 @@
 \ and n into eax, runs int 0x80 and answers eax sign-extended to a cell, so
 \ a failure is negative.  We pad with zeros for unused argument slots.
 \
-\ Linux i386 syscall numbers, which builder-hex0 answers too:
+\ The kernel implements these Linux i386 system calls:
 \   exit=1  read=3  write=4  open=5  close=6  brk=45
 
 \ write ( fd buf count -- n )        SYS_write=4
@@ -189,7 +189,7 @@
 \ constant is defined early so branch-xt/0branch-xt can use it: the
 \ control-flow combinators below need the xts of branch/0branch, and
 \ hard-coding them as numeric literals would break every time
-\ 000-seed.hex0's dictionary layout changes; instead, resolve them at load
+\ the dictionary layout changes. Resolve them at load
 \ time via `'` (tick), captured into a constant.
 \
 \ A word that pushes one value has a 21-byte runtime body:
@@ -364,8 +364,8 @@ immediate
 
 \ ===== Defining-words: allot / create / variable =====
 \ These let Forth code build variables and arbitrary data structures
-\ without escaping back into 000-seed.hex0.  Like constant, create calls
-\ the seed's `:` primitive to tokenize the next input word and build a
+\ in the dictionary. Like constant, create calls
+\ the current `:` to tokenize the next input word and build a
 \ dictionary header (four-byte link, zero tag, name length, name).
 \ It lays down the 21-byte push body and resets STATE to 0.
 
@@ -427,14 +427,14 @@ immediate
 \ The library above it is the preamble it needs; the rest of the library,
 \ and every file loaded after it, is read by interpret.
 \
-\ It dispatches as the seed's REPL (seed/SPEC.md, section 9):
+\ Its dispatch loop extends the sector's lookup rule:
 \   read a token                            -> none left: check STATE and exit
 \   find it; found, IMMEDIATE or STATE = 0  -> execute
 \   found, otherwise                        -> a call to xt at HERE (call,)
 \ and then, tried only after find has failed, so 1+ and - stay words:
 \   a number: decimal, -decimal or $hex     -> push it, or compile-literal
 \   anything else                           -> the token and "?" on stdout,
-\                                              exit 2 (the seed's fatal)
+\                                              exit 2
 \ Nothing of the interpreter's sits on either stack while a word runs, so an
 \ interpreted >r ... r>, or a value left across tokens, behaves as under the
 \ seed's REPL.
@@ -451,7 +451,7 @@ defer compile-literal
 immediate
 
 
-\ unknown ( a u -- )  As the seed's fatal: the token, "?" and a newline in
+\ unknown ( a u -- )  Report the token, "?" and a newline in
 \ one write to stdout, then exit 2.
 : unknown
   >r [char] ? over r@ + c!  nl over r@ + 1+ c!
@@ -667,13 +667,13 @@ immediate
 : c{  c,-xt hex{ ; immediate
 
 \ ===== Patching a word, memory, input by file name =====
-\ On builder-hex0 descriptor 0 is the boot disk's command stream.
-\ The seed reads the file named by its first argument.  On Linux use
-\     seed-forth forth/010-lib.fth JOB [ARG ...]
-\ The seed reads this library and the kaem job from /boot/start.fth.
-\ The resident Forth reads only the job there.  Later runs name a job
+\ Descriptor 0 is the boot disk's command stream.
+\ The kernel resumes the library with a file in argument 1.
+\     /seed-forth /boot/start.fth [JOB ARG ...]
+\ The first job builds kaem. Its source is in /boot/start.fth.
+\ Later runs through kaem supply the next job's name
 \ as argument 2.
-\ Memory comes from brk because builder-hex0's mmap returns 0.
+\ Memory comes from brk because the kernel has no mmap.
 
 \ native! ( old new -- )  Make the word whose code is at old run new's code
 \ from now on, for every caller already compiled: old's first five bytes
@@ -693,7 +693,7 @@ immediate
 \ brk-alloc ( bytes -- addr | 0 )  bytes of zeroed memory above the break,
 \ or 0.  The only way to get memory outside the dictionary; there is no
 \ word that gives it back.  The break moves up to the next multiple of 4096
-\ past the request, and only up: builder-hex0 answers a break below the
+\ past the request, and only up: the kernel answers a break below the
 \ current one by zeroing all memory above it, every file included.  It
 \ also lets the break go anywhere, and from 0x30000000 it keeps this
 \ program's arguments and the programs that wait for it, so the break

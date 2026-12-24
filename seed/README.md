@@ -1,12 +1,14 @@
 # The Forth seed for Linux and builder-hex0
 
+Part of the [builder-hex0 appendix](../APPENDIX.md).
+
 [`000-seed.hex0`](000-seed.hex0) is the source for a small Forth
 interpreter. The resulting i386 ELF executable occupies 854 bytes
-and runs on Linux and in the default boot.
+and runs on Linux and in the comparison boot.
 
 - On the Linux host, `seed/build.sh` uses stage0-posix's `hex0-seed`
   to assemble `./seed-forth`.
-- In the default boot, builder-hex0's built-in `hex0` command
+- In the comparison boot, builder-hex0's built-in `hex0` command
   assembles the same source into `/seed-forth`.
 
 The [direct Forth boot](../boot/README.md) starts with eleven words
@@ -64,7 +66,7 @@ At `68d4fb5`, builder-hex0 assembled two programs from hex0 text.
 A 632-byte command runner started the 1,020-byte Forth with several
 arguments. The kernel's own shell can pass just one argument.
 
-For the default boot, the [disk writer](../tinycc/one-boot-disk.py)
+For the comparison boot, the [disk writer](../tinycc/one-boot-disk.py)
 now puts the library and [the first job](../tinycc/jobs/build-kaem.fth)
 in one file, `/boot/start.fth`. That file name is the only argument
 the shell needs to pass to Forth. The kernel assembles just the seed,

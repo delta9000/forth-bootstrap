@@ -1,6 +1,6 @@
 """Watch the assembler and all 15 compiler jobs call one library word.
 
-Run from the repository root with the sources for the --forth disk.
+Run from the repository root with the sources for the default disk.
 The trace ends at the write of the first TinyCC. Use the one-boot
 check to complete the build and compare the files it produces.
 """
@@ -14,7 +14,8 @@ import tempfile
 import build
 import model
 import snapshot
-from test import check_sector_add, guest, packet, read, stop_at
+from debug import guest, packet, read, stop_at
+from test import check_sector_add
 
 
 def pointer(qemu, address):
@@ -123,7 +124,7 @@ def trace(folder):
         target = names["cell[]"]
         body = read(qemu, target, 41)
     subprocess.run([sys.executable, "-I", "tinycc/one-boot-disk.py",
-                    folder, folder / "prefix.bin", "--forth"], check=True)
+                    folder, folder / "prefix.bin"], check=True)
     # Check each actual argument vector, including the source and output
     # paths, in the order requested by the shell and then kaem.
     commands = [["/seed-forth", "/boot/start.fth"]]

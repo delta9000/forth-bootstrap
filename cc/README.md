@@ -73,7 +73,8 @@ See fixtures 91, 94, 104, 105, 146, 147, 150, 151, 182, 186, 193,
 
 ## Checks
 
-The `test-0N0-*.fth` files here run in `./test.sh`.
+Run `./test.sh` to check the `test-0N0-*.fth` files here in QEMU.
+The [Linux comparison](../APPENDIX.md) runs them with `./test.sh --hex0`.
 `tests/cc/gates/run-gates.sh` compiles and runs the gate fixtures, and
 expects each `die-N-*` fixture to be refused with code N on a given line;
 `tests/cc/gates/check-coverage.sh` counts which error codes those cover.

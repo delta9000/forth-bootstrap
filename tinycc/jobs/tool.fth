@@ -1,7 +1,7 @@
-\ tinycc/jobs/tool.fth -- the i386 seed's job that compiles one
+\ tinycc/jobs/tool.fth -- the Forth job that compiles one
 \ program against M2libc: a source-preparation tool, or kaem.
 \
-\     seed-forth forth/010-lib.fth tinycc/jobs/tool.fth \
+\     /seed-forth /boot/start.fth /tinycc/jobs/tool.fth \
 \         OUT SOURCE [SOURCE ...]
 \
 \ The library reads this file because it is the second argument; OUT is

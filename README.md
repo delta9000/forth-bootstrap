@@ -16,9 +16,9 @@ builds its successors.
 [Follow one word](boot/README.md#follow-one-word) from the assembler
 into the compiler, or start with the [book](https://github.com/delta9000/forth-bootstrap-book/tree/optimize/seed).
 
-## Try the direct boot
+## Try the boot
 
-From the repository root on x86 Linux, use Python 3, GNU binutils
+From the repository root on x86 Linux, use Python 3.11+, GNU binutils
 and QEMU with SeaBIOS. Allow 4 GiB for the guest.
 
 ```sh
@@ -29,41 +29,67 @@ The kernel runs [the same program](boot/answer.fth) twice. It prints
 **42**, then **44**. Each call builds a fresh array. A counter in the
 resident dictionary survives the first call and selects the next entry.
 
-To build TinyCC, follow [Reach TinyCC](boot/README.md#reach-tinycc).
-Its final command uses software emulation by default.
+## Run an exercise
+
+Start with the sector alone. Define `twice`, use it and look for
+42 on the stack. Then use `run` to try a file with the library loaded.
+This time the kernel runs the file once, so it prints **42**.
 
 ```sh
-./check-all.sh --forth
+printf ': twice dup + ; 21 twice\n' | python3 boot/lesson.py sector -
+python3 boot/lesson.py run boot/answer.fth
 ```
 
-Expect `resident Forth: 15 jobs` and `one-boot-check: OK, 32 files`.
-Two optional checks let you inspect the result.
+Try the C compiler next. Forth compiles the source in the guest.
+The runner saves the 226-byte executable and the guest runs it.
+Look for `exit 42`.
 
-- With QEMU user emulation, run `python3 tests/tinycc/answer.py` on
-  your own build. The guest's TinyCC compiles a C version of `21 twice`.
-  The program exits with status 42.
+```sh
+work=$(mktemp -d)
+printf 'int main(void) { return 42; }\n' > "$work/answer.c"
+python3 boot/lesson.py cc "$work/answer.c" -o "$work/answer" --run
+```
+
+Run `./test.sh` to check the exercises, the library and the first
+compiler layers under QEMU. See [how the runner observes the guest](boot/README.md#run-one-exercise)
+to check what each command measures.
+
+## Build TinyCC
+
+Add Git, Bash, coreutils and curl. Fetch the source files and three
+[pinned archives](tinycc/SOURCES), then run the checks.
+
+```sh
+git submodule update --init vendor/stage0-posix vendor/mescc-tools
+git -C vendor/stage0-posix submodule update --init M2libc mescc-tools-extra
+git -C vendor/mescc-tools submodule update --init M2libc
+python3 tools/fetch-archives.py
+./check-all.sh
+```
+
+The [check script](check-all.sh) tests the disk format, machine code
+and boot sequence before running the whole build in QEMU. It uses
+software emulation by default. To check for missing prerequisites
+without starting the build, run `tests/tinycc/one-boot-check.sh --probe`.
+
+Expect `resident Forth: 15 jobs` and `one-boot-check: OK, 32 files`.
+The [logs and exports](boot/README.md#reach-tinycc) go to
+`build-out/boot/tinycc/`. Two optional checks let you inspect them.
+
+- Run `python3 tests/tinycc/answer.py` on your own build. In a fresh
+  QEMU guest the exported TinyCC compiles a C version of `21 twice`.
+  The guest runs the program and it exits with status 42.
 - Run `python3 boot/trace.py` to boot again under a debugger. Follow
   the sector's `+` through the assembler and all fifteen jobs. At the
   last stop, inspect the first TinyCC in RAM before Forth writes it.
 
-## The default boot for comparison
+## What runs in the guest
 
-Running `./check-all.sh` without arguments selects the older
-builder-hex0 route. Both boots start with one 512-byte sector.
-They differ in how the kernel and the Forth library get into memory.
-
-| Step | Direct Forth boot | Default boot |
-|---|---|---|
-| Build the kernel | Forth assembles an [adapted kernel](boot/kernel.fth) | builder-hex0 assembles its second stage from hex0 text |
-| Start Forth for a job | The kernel jumps back into the resident dictionary | The kernel runs an [854-byte executable](seed/README.md) it assembled from hex0 |
-| Read `/boot/start.fth` | The library is already present, so the file holds just the kaem job | The file starts with the library, then the same job |
-| Export `/seed-forth` | A snapshot of the resident dictionary | The 854-byte executable |
-
-The default shell runs all three commands below. The direct boot
-uses only the last two.
+Once Forth has assembled the kernel, the kernel reads two startup
+commands from disk. Executing `/seed-forth` calls back into the
+dictionary the sector started.
 
 ```text
-hex0 /seed/000-seed.hex0 /seed-forth
 /seed-forth /boot/start.fth
 /x86/bin/kaem --verbose
 ```
@@ -83,13 +109,14 @@ the 32 exported files with an expected SHA-256 digest.
 | Files | Reference |
 |---|---|
 | `tcc-boot1`, the final `tcc` and six installed libraries and startup files | Eight digests published by live-bootstrap |
-| The first two compilers, `tcc-mes` and `tcc-boot0`, plus 21 other build products | The same [23 local pins](tests/pins/tinycc.sha256) for both boots |
-| `/seed-forth` | A separate pin for each boot |
+| The first two compilers, `tcc-mes` and `tcc-boot0`, plus 21 other build products | [23 local pins](tests/pins/tinycc.sha256) |
+| `/seed-forth` | The [resident dictionary pin](boot/pins.sha256) and a check that its counter holds 15 |
 
 The first two compilers differ from live-bootstrap's. Agreement on
-compilers begins at `tcc-boot1`. Neither boot reruns MesCC. Both
-use shared sources, build commands and an i386 target. Matching
-digests can coexist with a shared bug. See [the comparison](tinycc/README.md#the-junction-on-the-host)
+compilers begins at `tcc-boot1`. We use the published hashes
+without rerunning MesCC. The builds share sources, commands and an
+i386 target. Matching digests can coexist with a shared bug.
+See [the comparison](tinycc/README.md#the-junction-on-the-host)
 for the individual files and [the limits on reproduction](tinycc/README.md#what-does-not-reproduce).
 
 ## What you trust
@@ -99,28 +126,21 @@ the direct boot disk. Three Forth files extending the sector spell
 out [297 more instruction bytes](boot/README.md#check-the-boot).
 The library and compiler contain further handwritten machine code.
 
-Both boots depend on the CPU, BIOS, QEMU, the host that prepares and
+The build depends on the CPU, BIOS, QEMU, the host that prepares and
 checks the disk, and the sources they process. Use trusted inputs.
 The sector assumes well-formed Forth and [enough memory for both
 stacks and the dictionary](boot/README.md#machine-assumptions).
 
-- **Direct boot.** GNU `as` and `ld` build the sector. Python reads
-  the pinned live-bootstrap archive to prepare the job and obtain
-  the published digests. This path needs no hex0 or prebuilt Forth.
-- **Default boot.** On the host, `hex0-seed` assembles builder-hex0's
-  first stage and a copy of the i386 Forth seed. The host runs that
-  Forth to build tools that unpack sources, including the kernel and
-  the live-bootstrap scripts and checksums.
-- **Both boots.** Bash and Python prepare the disk and check the
-  exports. The [disk writer](tinycc/one-boot-disk.py) names 37 vendor
-  files from the two submodules. The guest checks the three
-  [source archives](tinycc/SOURCES) again with its own `sha256sum`.
+GNU `as` and `ld` build the sector. Bash and Python prepare the disk
+and check the exports. Python reads the live-bootstrap archive to
+prepare the job and obtain the published digests. The [disk writer](tinycc/one-boot-disk.py)
+names 37 vendor files from the two submodules. The guest checks the
+three source archives again with its own `sha256sum`.
 
 ## Reading order
 
 1. Start at [the sector](boot/README.md#how-the-dictionary-grows)
-   or [the Linux seed](seed/SPEC.md). Both provide the calling
-   convention used by the library.
+   and see how the dictionary grows.
 2. Read [the shared library](forth/010-lib.fth) and its
    [contract](forth/CONTRACT.md).
 3. Follow [the load list](forth/layers.fth) from the compiler's
@@ -131,43 +151,12 @@ stacks and the dictionary](boot/README.md#machine-assumptions).
 The book pins a source commit. To check an edit against the book,
 run `FORTH_BOOTSTRAP=/absolute/path/to/forth-bootstrap ./check.sh`
 in the matching book checkout. The listings reconstruct the sector,
-seed, library, compiler layers and selected jobs byte for byte.
+library, compiler layers and selected jobs byte for byte.
 
-## Running it
+## Appendix
 
-For the direct boot, follow [Reach TinyCC](boot/README.md#reach-tinycc).
-The commands below exercise the **default builder-hex0 route**.
-
-Use x86-64 Linux with native i386 execution, Bash, coreutils, Python 3,
-curl, GNU binutils, `strace`, `bwrap` and `gcc -m32`. The default boot
-tests use `qemu-system-x86_64` with writable `/dev/kvm`. From the
-repository root, run
-
-```sh
-git submodule update --init --recursive
-python3 tools/fetch-archives.py
-./check-all.sh
-```
-
-On a fully equipped host, expect `14 OK, 1 SKIP, 0 FAIL`. The
-[script](check-all.sh) lists what each test needs. Check every
-skip. Step 11 runs only with `CHECK_STANDIN=1`. It uses a GCC-built
-reference that has produced two different versions of `tcc-boot0`.
-Steps 10 and 15 check the Forth route's build against its local pin.
-
-Without native i386 execution or KVM, you can still test the seed
-and boot the comparison disk. After fetching the sources, install
-QEMU user and system emulation and allow 4 GiB for the guest.
-
-```sh
-I386_RUNNER=qemu-i386 tests/seed/test.sh
-I386_RUNNER=qemu-i386 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh
-```
-
-The first setting runs i386 host programs under QEMU. The second
-selects software emulation for the guest. Look for
-`one-boot-check: OK, 32 files`. These two commands leave the syscall
-traces and sandboxed host replay to the full suite.
+[Starting from builder-hex0](APPENDIX.md) covers the earlier boot
+and the standalone Forth for Linux. Use it to compare outputs.
 
 ## Experiments
 

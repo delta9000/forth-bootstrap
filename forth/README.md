@@ -1,7 +1,6 @@
 # The shared Forth library
 
-Both boots give [the library](010-lib.fth) the same 21 starting words
-and eight-byte cells. Try its first definition by hand.
+The [library](010-lib.fth) starts with 21 words and eight-byte cells. Try its first definition by hand.
 
 ```forth
 : cell[]  swap 8 * + ;
@@ -23,19 +22,15 @@ redefining it, then use `seed-over execute` inside the new word.
 
 ## When does the library load?
 
-- **Linux and the default boot.** Each invocation of the
-  [854-byte seed](../seed/README.md) reads the library. On Linux
-  the command is `./seed-forth forth/010-lib.fth JOB [ARG ...]`.
-  In the default boot the library and the first job share one file.
-- **Direct Forth boot.** The [sector](../boot/sector.s) starts with
-  eleven words. Forth text supplies the rest, then the library loads
-  once from memory. Each job returns to the saved dictionary and opens
-  its input files through [`resume`](../boot/resume.fth).
+The [sector](../boot/sector.s) starts with eleven words. Forth text
+supplies the rest, then the library loads once from memory. Each job
+returns to the saved dictionary and opens its input files through
+[`resume`](../boot/resume.fth).
 
 An included file can leave a definition for its caller to finish.
 At the [end of all input](CONTRACT.md#62-the-key-replacement), the
 library reports an unfinished definition with `missing ;` on stdout
-and exits 2. The bare seed exits 0 in that case.
+and exits 2.
 
 ## When does the compiler load?
 
@@ -45,6 +40,7 @@ faster implementations, supplies the compiler's allocator and defines
 `cc-die` for reporting errors. The remaining files define the
 [C compiler](../cc/README.md).
 
-[The contract](CONTRACT.md) covers both boots. On the host, `./test.sh`
-runs [the library test](test-010-lib.fth). The [Forth checks](../tests/forth/)
-also cover machine code and operations on both halves of a cell.
+See [the contract](CONTRACT.md) for the machine code and calling
+convention. Run `./test.sh` to check the exercises,
+[library test](test-010-lib.fth) and first compiler layers in QEMU.
+The [appendix](../APPENDIX.md) covers the standalone Linux seed.

@@ -1,11 +1,12 @@
-"""Use the TinyCC from a successful --forth boot to compile and run twice(21).
+"""Use the TinyCC from a successful Forth boot to compile and run twice(21).
 
-Run from the repository root on your own build. qemu-i386 runs the
-guest programs with your host permissions.
+Run from the repository root after a successful build. A fresh QEMU
+system guest runs both the exported compiler and its output.
 """
 from hashlib import sha256
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 BOOT = Path("build-out/boot/tinycc")
@@ -51,12 +52,15 @@ def main():
         extract(folder)
         print(SOURCE, end="", flush=True)
         (folder / "answer.c").write_text(SOURCE)
-        (folder / "tcc").chmod(0o700)
-        subprocess.run(["qemu-i386", "./tcc", "-nostdlib", "-static", "-o", "answer",
-                        "crt1.o", "crti.o", "answer.c", "libc.a", "libtcc1.a", "crtn.o"],
-                       cwd=folder, check=True)
-        result = subprocess.run(["qemu-i386", "./answer"], cwd=folder, capture_output=True)
-        if result.returncode != 42 or result.stdout or result.stderr:
+        program = folder / "answer"
+        command = [sys.executable, "boot/lesson.py", "build", "tests/tinycc/answer.fth",
+                   "-o", program]
+        for name in [*FILES.values(), "answer.c"]:
+            command.extend(["--include", folder / name])
+        result = subprocess.run(command, input=b"", capture_output=True)
+        if result.returncode or result.stderr or not program.exists():
+            raise RuntimeError(result)
+        if result.stdout != f"{program.stat().st_size}\nexit 42\n".encode():
             raise RuntimeError(result)
         print("guest TinyCC: twice(21) exited 42")
 

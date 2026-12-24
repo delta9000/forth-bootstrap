@@ -1,74 +1,50 @@
 #!/usr/bin/env bash
-# tests/tinycc/one-boot-check.sh -- from Forth to live-bootstrap's
-# tcc-0.9.26 in one QEMU boot.
+# Boot the 512-byte Forth sector, then compare all 32 exports with
+# the published digests and local pins. --forth remains an alias.
 #
-#     tests/tinycc/one-boot-check.sh        (./check-all.sh step 15)
-#     I386_RUNNER=qemu-i386 QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh
-#     tests/tinycc/one-boot-check.sh --probe    exit 0 when this can run here
+#     tests/tinycc/one-boot-check.sh --probe
+#     tests/tinycc/one-boot-check.sh
+#     tests/tinycc/one-boot-check.sh --hex0    (appendix comparison)
 #
-#     QEMU_ACCEL=tcg tests/tinycc/one-boot-check.sh --forth
+# The kernel resumes the resident Forth with its library already loaded.
+# The first job in /boot/start.fth compiles kaem. /kaem.run tells Forth
+# to build the tools and first TinyCC, then TinyCC builds its successors.
+# On this route /seed-forth exposes the resident dictionary at $30000.
+# Its digest and saved state are checked against boot/pins.sha256 and
+# the 15 expected calls.
 #
-# --forth replaces both hex0 stages and step 1 with boot/sector.s
-# and Forth text. The kernel resumes the resident Forth with its library
-# already loaded, so /boot/start.fth contains just the first job.
-# This route needs no host seed or builder-hex0 archive.
-#
-# The default disk (tinycc/one-boot-disk.py) holds builder-hex0's two stages
-# and then only sources. The kernel's shell accepts one argument per
-# command. /boot/start.fth joins the library and the first job so that
-# the shell can run the seed directly (forth/CONTRACT.md, section 7).
-#   1. builder-hex0's built-in hex0 assembles /seed-forth.
-#   2. /seed-forth /boot/start.fth compiles vendor/mescc-tools/Kaem
-#      into /x86/bin/kaem. The shell runs that kaem on /kaem.run.
-#   3. the seed compiles the eleven tools; they check and unpack the
-#      archives and prepare the first tcc's sources; the seed compiles the
-#      first tcc, /usr/bin/tcc-mes.  All of this before the first cd;
-#   4. live-bootstrap's text: the mes-0.28 header install and
-#      steps/tcc-0.9.26/pass1.kaem from "# Vars" to "# Checksums", less the
-#      MesCC commands: tcc-mes makes mes libc and tcc-boot0, and tcc-boot0,
-#      tcc-boot1 and tcc-boot2 follow;
-#   5. tcc-mes builds tinycc/hex0-export.c, which writes the files compared
-#      below to /dev/hda; builder-hex0 writes that file to the drive's
-#      first sectors when its stream ends.
-#
-# This script compares what the boot exported:
-#   - the ten files of live-bootstrap's tcc-0.9.26.x86.checksums (tcc-mes
-#     and tcc-boot0 with this route's pins);
-#   - with tests/pins/tinycc.sha256: what tcc-mes made before the later
-#     stages overwrote it (kept under /first), hex0-export, kaem, the eleven
-#     tools and the stock ungz and untar.  Those pins are what the seed
-#     builds on the host (tinycc/build-tools.sh,
-#     build-first-tcc.sh), so the seed on builder-hex0 and the seed on
-#     Linux compile the same bytes;
-#   - /seed-forth on the default route is the ELF seed. Check it and
-#     the copy assembled on the host against tests/pins/seed.sha256.
-#     With --forth, /seed-forth exposes the live dictionary at $30000.
-#     Check its bytes against the resident.bin pin in boot/pins.sha256.
-#
-# On the default route the host cuts /kaem.run from the pinned kaem files
-# (python3) of live-bootstrap's tree, which the seed-built tools of
-# tinycc/build-tools.sh unpacked; checks and unpacks builder-hex0's archive
-# with those tools; runs hex0-seed for stage 1 and for the reference seed;
-# writes the disk; starts QEMU; reads the drive and compares hashes. Stage 1
-# is its only assembled contribution to the disk.
+# In the comparison boot the guest assembles a standalone /seed-forth,
+# then reads the library and the first job together. Only the /seed-forth
+# pin differs. See APPENDIX.md for prerequisites and the disk layout.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 IN=build-out/tinycc-inputs
-OUT=build-out/tinycc/one-boot
+OUT=build-out/boot/tinycc
 LB=live-bootstrap-a49273cbb5c381b851198bc1e53c294702f4f7c9
 BH=builder-hex0-a2781242d19e6be891b453d8fa827137ab5db31a
 HEX0=vendor/stage0-posix/bootstrap-seeds/POSIX/AMD64/hex0-seed
 QEMU=${QEMU:-qemu-system-x86_64}
 
-route=builder-hex0
+route=Forth
 archives=(tcc-0.9.26.tar.gz mes-0.28.tar.gz "$LB.tar.gz")
-if [ "${1:-}" = --forth ]; then
-    shift
-    route=Forth
-    OUT=build-out/boot/tinycc
+case ${1:-} in
+    --forth) shift ;;
+    --hex0)
+        shift
+        route=builder-hex0
+        OUT=build-out/tinycc/one-boot
+        archives+=("$BH.tar.gz")
+        ;;
+esac
+if [ "$#" -gt 1 ] || { [ "$#" = 1 ] && [ "$1" != --probe ]; }; then
+    echo "usage: $0 [--forth | --hex0] [--probe]" >&2
+    exit 2
+fi
+if [ "$route" = Forth ]; then
+    QEMU_ACCEL=${QEMU_ACCEL:-tcg}
 else
-    archives+=("$BH.tar.gz")
+    QEMU_ACCEL=${QEMU_ACCEL:-kvm}
 fi
 
 probe() {
@@ -88,7 +64,7 @@ probe() {
     if [ "$route" != Forth ] && [ -n "${I386_RUNNER:-}" ]; then
         command -v "$I386_RUNNER" >/dev/null || { echo "missing: $I386_RUNNER"; return 1; }
     fi
-    case ${QEMU_ACCEL:-kvm} in
+    case $QEMU_ACCEL in
         kvm) [ -w /dev/kvm ] || { echo "no KVM (/dev/kvm), try QEMU_ACCEL=tcg"; return 1; } ;;
         tcg) ;;
         *) echo "QEMU_ACCEL must be kvm or tcg"; return 1 ;;
@@ -101,7 +77,6 @@ if [ "${1:-}" = --probe ]; then
     probe
     exit
 fi
-[ "$#" = 0 ] || { echo "usage: $0 [--forth] [--probe]" >&2; exit 1; }
 why=$(probe) || { echo "one-boot-check: cannot run: $why" >&2; exit 1; }
 fail() { echo "one-boot-check: FAIL: $*" >&2; exit 1; }
 pin() { sed -n "s|^\([0-9a-f]\{64\}\)  $1\$|\1|p" tests/pins/tinycc.sha256; }
@@ -113,7 +88,7 @@ mkdir -p "$OUT"
 if [ "$route" = Forth ]; then
     sha256sum -c tinycc/SOURCES
     python3 boot/build.py --out "$OUT" --prefix-only
-    python3 -I tinycc/one-boot-disk.py "$OUT" "$OUT/prefix.bin" --forth
+    python3 -I tinycc/one-boot-disk.py "$OUT" "$OUT/prefix.bin"
     published="$OUT/published.sha256"
 else
     tinycc/build-tools.sh | tail -1
@@ -133,7 +108,7 @@ else
         > /dev/null 2>&1) \
         || fail "untar failed on $BH.tar"
     "$HEX0" "$IN/$BH/builder-hex0-x86-stage1.hex0" "$OUT/stage1.bin"
-    python3 -I tinycc/one-boot-disk.py "$OUT" "$OUT/stage1.bin"
+    python3 -I tinycc/one-boot-disk.py "$OUT" "$OUT/stage1.bin" --hex0
     published="build-out/tinycc/lb/$LB/steps/tcc-0.9.26/tcc-0.9.26.x86.checksums"
 fi
 
@@ -142,7 +117,7 @@ fi
 # the timeout.
 accel=(-enable-kvm -machine kernel-irqchip=split)
 limit=600
-if [ "${QEMU_ACCEL:-kvm}" = tcg ]; then
+if [ "$QEMU_ACCEL" = tcg ]; then
     accel=(-accel tcg -nic none)
     limit=3600
 fi
@@ -205,7 +180,7 @@ else
     echo "one-boot-check: the Forth seed assembled in the boot"
     check /seed-forth "$(cut -d' ' -f1 tests/pins/seed.sha256)" same tests/pins/seed.sha256
 fi
-echo "one-boot-check: what the seed compiled in the boot, against tests/pins/tinycc.sha256"
+echo "one-boot-check: what Forth compiled in the boot, against tests/pins/tinycc.sha256"
 check /x86/bin/kaem "$(pin tinycc/kaem)" "pin "
 for t in ungz untar; do
     check /boot/$t "$(pin tinycc/bin-boot/$t)" "pin " "stage0-posix's source as published"
@@ -222,7 +197,7 @@ while read -r want path; do
     case $path in
         /usr/bin/tcc-mes)
             check $path "$(pin tinycc/tcc-first)" "pin " \
-                "compiled by the seed; MesCC's is ${want:0:8}...; equals tests/pins/tinycc.sha256" ;;
+                "compiled by Forth; MesCC's is ${want:0:8}...; equals tests/pins/tinycc.sha256" ;;
         /usr/bin/tcc-boot0)
             check $path "$(pin tinycc/junction/usr/bin/tcc-boot0)" "pin " \
                 "MesCC's is ${want:0:8}...; equals tests/pins/tinycc.sha256" ;;

@@ -76,15 +76,15 @@ variable cc-native-frame-patch
 \ cc-native-entry ( -- )  Emit the entry stub of the program.
 \
 \ The stub runs first, at cc-entry-vaddr.  Linux needs none of its first
-\ two steps; builder-hex0, the kernel these programs are also for, does:
+\ two steps. The kernel we assemble in Forth needs both.
 \
-\ 1. The break.  builder-hex0 starts a program's break 0x20000 bytes past
+\ 1. The break.  The kernel starts a program's break 0x20000 bytes past
 \    its file image, whatever the bss needs, and zeroes memory whenever
 \    the break grows.  A larger bss would be wiped by the C library's first
 \    allocation, so the stub moves the break to the end of the bss first.
-\    Only upwards: builder-hex0 answers a request below the break by
+\    Only upwards: the kernel answers a request below the break by
 \    zeroing all memory above it, files included.
-\ 2. The stack.  builder-hex0 leaves the previous program's bytes below
+\ 2. The stack.  The kernel leaves the previous program's bytes below
 \    esp, and a program that reads an uninitialized local (tcc's getcwd
 \    buffer, which ends up in its debug output) would depend on them.  The
 \    stub zeroes cc-entry-stack-zero bytes below esp, after the two system

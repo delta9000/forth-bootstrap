@@ -186,7 +186,7 @@ variable cc-nf-lens
   dup 9223372036854771712 > if, r@ cc-die then,
   4095 + 4096 / 4096 * r> drop ;
 \ The memory comes from the break (brk-alloc, forth/010-lib.fth, which
-\ answers 0 when it cannot give it): builder-hex0 has no mmap.
+\ answers 0 when it cannot give it): the kernel has no mmap.
 : cc-workspace-map ( bytes code -- address )
   >r r@ cc-workspace-round brk-alloc
   dup 0 <= if, r@ cc-die then, r> drop ;
@@ -194,7 +194,7 @@ variable cc-nf-lens
 \ ===========================================================================
 \ D. The C source files
 \ ===========================================================================
-\ The C source comes from files named beforehand: builder-hex0's
+\ The C source comes from files named beforehand: the kernel's
 \ descriptor 0 is the boot disk's command stream and never ends.
 \
 \ cc-input-file ( zaddr -- )  Add a NUL-terminated path to the list of C

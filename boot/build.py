@@ -30,11 +30,12 @@ def sector(out, assembler=None):
     return image.read_bytes()
 
 
-def pinned(name, data):
+def pinned(name, data, *, quiet=False):
     pins = (HERE / "pins.sha256").read_text().splitlines()
     if f"{sha256(data).hexdigest()}  {name}" not in pins:
         raise ValueError(f"{name} differs from boot/pins.sha256")
-    print(f"{name} matches its pin ({len(data)} bytes)")
+    if not quiet:
+        print(f"{name} matches its pin ({len(data)} bytes)")
 
 
 def source():

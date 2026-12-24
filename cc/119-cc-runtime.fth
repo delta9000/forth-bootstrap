@@ -10,7 +10,7 @@
 \ caller-owned stack slot, and after the push below the first is at
 \ [esp+8].  The sixth argument travels in ebp, the caller's frame base, so
 \ that is saved.  The other registers hold nothing across a call, which
-\ builder-hex0 needs: some of its calls return with ebx or esi changed.
+\ the kernel needs: some of its calls return with ebx or esi changed.
 \ Nothing lives below esp either, where the kernel's own frame may land.
 
 create cc-native-name-syscall s, __native_syscall

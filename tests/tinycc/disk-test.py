@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the direct disk writer with the three archives in tinycc/SOURCES."""
 import filecmp
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,9 +28,37 @@ class DirectDisk(unittest.TestCase):
             shutil.copyfile(ROOT / path, self.root / path)
             self.archives.append(Path(path))
 
-    def write_disk(self, out):
-        cmd = [sys.executable, "-I", "tinycc/one-boot-disk.py", out, "prefix.bin", "--forth"]
+    def write_disk(self, out, *flags):
+        cmd = [sys.executable, "-I", "tinycc/one-boot-disk.py", out, "prefix.bin", *flags]
         return subprocess.run(cmd, cwd=self.root, text=True, capture_output=True)
+
+    def test_default_inputs(self):
+        # This checkout has just the three guest archives. It has neither
+        # the Linux seed nor the comparison assembler under vendor/.
+        for name in ("tools/fetch-archives.py", "tests/tinycc/one-boot-check.sh"):
+            (self.root / name).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / name, self.root / name)
+        for name in ("stage0-posix/M2libc/bootstrappable.h",
+                     "stage0-posix/mescc-tools-extra/untar.c",
+                     "mescc-tools/M2libc/bootstrappable.h", "mescc-tools/Kaem/kaem.c"):
+            path = self.root / "vendor" / name
+            path.parent.mkdir(parents=True)
+            path.touch()
+        result = subprocess.run([sys.executable, "-I", "tools/fetch-archives.py"], cwd=self.root,
+                                env={"PATH": ""}, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checked = [line.split() for line in result.stdout.splitlines() if line.startswith("ok ")]
+        self.assertEqual(checked, [["ok", str(path)] for path in self.archives])
+        probe = ["bash", "tests/tinycc/one-boot-check.sh"]
+        env = dict(os.environ, QEMU=sys.executable, QEMU_ACCEL="tcg")
+        for flags in ([], ["--forth"]):
+            result = subprocess.run([*probe, *flags, "--probe"], cwd=self.root, env=env,
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = subprocess.run([*probe, "--hex0", "--probe"], cwd=self.root, env=env,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hex0-seed", result.stdout)
 
     def test_direct_disk(self):
         for name in ("stage0-posix/M2libc", "stage0-posix/mescc-tools-extra",
@@ -48,6 +77,9 @@ class DirectDisk(unittest.TestCase):
             while (line := stream.readline()).startswith(b"src "):
                 _, size, path = line.split()
                 records[path] = stream.read(int(size))
+            self.assertEqual(len(records), 107)
+            self.assertEqual(sum(not data for data in records.values()), 34)
+            self.assertNotIn(b"/seed", records)
             self.assertNotIn(b"/seed/000-seed.hex0", records)
             self.assertNotIn(b"/seed-forth", records)
             job = (ROOT / "tinycc/jobs/build-kaem.fth").read_bytes()
@@ -58,10 +90,10 @@ class DirectDisk(unittest.TestCase):
 
         for name in ("stage0-posix/M2libc/extra.h", "mescc-tools/Kaem/extra.c"):
             (self.root / "vendor" / name).write_bytes(b"stray source")
-        result = self.write_disk("dirty")
+        result = self.write_disk("dirty", "--forth")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(filecmp.cmp(disk, self.root / "dirty/disk.img", shallow=False),
-                        "stray vendor sources changed the disk")
+                        "the explicit Forth route must produce the same disk despite stray sources")
 
     def test_check_before_unpacking(self):
         for archive in self.archives:

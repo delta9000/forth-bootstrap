@@ -1,5 +1,5 @@
 \ tinycc/jobs/build-kaem.fth -- compile kaem on the first Forth run.
-\ The seed reads the library and this job together in /boot/start.fth.
+\ Only the appendix boot puts the library in /boot/start.fth too.
 \ The resident Forth already has the library, so its file holds just
 \ this job.  Later runs must stop here if the job in argument 2 returns.
 : boot-only  2 arg if, bye then, ; boot-only

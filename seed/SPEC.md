@@ -1,17 +1,19 @@
 # SEED-SPEC: the Forth seed for builder-hex0, `seed/000-seed.hex0`
 
+Part of the [builder-hex0 appendix](../APPENDIX.md).
+
 The assembled seed occupies 854 bytes. The original specification
 preceded the implementation. This edition describes the interfaces
 the seed and its callers share, including the two ways to follow a
 dictionary link (section 6).
-`./check-all.sh` runs the checks of section 13 as steps
+`./check-all.sh --hex0` runs the checks of section 13 as steps
 01 to 03, 09, 14 and 15.
 
-This document follows the default boot on builder-hex0, whose built-in
+This document follows the comparison boot on builder-hex0, whose built-in
 hex0 assembler reads the seed source. The [direct Forth boot](../boot/README.md)
 keeps its own dictionary in RAM. It shares the cell width, calling
 convention, library and C compiler described here. The ELF layout
-and startup below apply only to the default seed.
+and startup below apply only to the standalone seed.
 `forth/CONTRACT.md` specifies the Forth files that are loaded on top of
 this seed, and the boot.
 
@@ -1087,7 +1089,7 @@ rules:
 Keep the spacing shown, especially in the LATEST initializer and the two
 spaces before `IMMEDIATE`. The checker matches those forms literally.
 
-**The pinned image.** Step 01 of `./check-all.sh` rebuilds `seed-forth`,
+**The pinned image.** Step 01 of `./check-all.sh --hex0` rebuilds `seed-forth`,
 checks that it occupies 854 bytes, compares its SHA-256 with
 `tests/pins/seed.sha256` and checks the comments against the bytes.
 Rule 13 compares the checker's
@@ -1099,7 +1101,7 @@ builder-hex0's assembly with the host's. After `seed/build.sh`,
 ## 13. Acceptance
 
 Every check named here is a script in the repository, and
-`./check-all.sh` runs it as the step given.
+`./check-all.sh --hex0` runs it as the step given.
 
 ### 13.1 The seed alone
 
@@ -1214,7 +1216,7 @@ checks: the first compares 975,624 bytes of compiler output.
 |---|---|---|
 | `tests/tinycc/seed-check.sh`: the seed, the library and the compiler build kaem, the stock `ungz` and `untar`, the eleven tools and the first tcc (`tinycc/build-tools.sh`, `tinycc/build-first-tcc.sh`), and all fifteen equal `tests/pins/tinycc.sha256`; the first tcc is `build-out/tinycc/tcc-first`, sha256 `92d1143823045f9324c2d4b34c64dfc11bc994c958b92bfbd80a99de371e4d2d` | 09 | every error of the seed that reaches the compiler's output, over fifteen programs |
 | the same fifteen runs under `strace` (`tests/tinycc/seed-syscall-check.py`): only `brk`, `open`, `read`, `write`, `close` and `exit`; the break never lowered; the output file written after everything else was read | 09 | the host side keeps to builder-hex0's calls |
-| `tests/tinycc/one-boot-check.sh`: a disk with only stage 1 preassembled | 15 | the seed, assembled by the built-in `hex0`, builds kaem, the tools and the first tcc on builder-hex0, and the boot reaches live-bootstrap's published hashes. The boot also exports `/seed-forth`, which must equal the host's `./seed-forth` byte for byte |
+| `tests/tinycc/one-boot-check.sh --hex0`: a disk with only stage 1 preassembled | 15 | the seed, assembled by the built-in `hex0`, builds kaem, the tools and the first tcc on builder-hex0, and the boot reaches live-bootstrap's published hashes. The boot also exports `/seed-forth`, which must equal the host's `./seed-forth` byte for byte |
 
 The pins are fixed values. The x86-64 seed of tag
 `experiments-2026-11-21` first produced them by compiling the same
@@ -1232,7 +1234,7 @@ without it. kaem has its own pin, `tinycc/kaem`.
 
 When changing the pinned image, check the following.
 
-- `check-all.sh` step 01 tests the size, 854 bytes. Check the size and
+- `check-all.sh --hex0` step 01 tests the size, 854 bytes. Check the size and
   hash references in `README.md`, `CLAUDE.md`, `seed/README.md` and
   `tinycc/README.md` as well.
 - Step 01 checks `tests/pins/seed.sha256` against the assembled file.

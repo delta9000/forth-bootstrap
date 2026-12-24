@@ -1,5 +1,7 @@
 # builder-hex0 measured: kernel behaviours an i386 Forth and C compiler rely on (2026-11-21)
 
+Part of the [builder-hex0 appendix](../../APPENDIX.md).
+
 The seed, the library and the C shims are written defensively against
 this kernel: no read of descriptor 0, no `mmap`, a guard in front of
 `execve`, files written once and in order.  This note is the evidence for
@@ -9,7 +11,7 @@ programs measured each behaviour.  `seed/SPEC.md` (section 10) and
 `forth/CONTRACT.md` cite the sections below as `P§n`.
 
 - **Kernel:** builder-hex0 at a2781242, booted as
-  `tests/tinycc/one-boot-check.sh` boots it. Stage 1 is assembled by the
+  `tests/tinycc/one-boot-check.sh --hex0` boots it. Stage 1 is assembled by the
   host `hex0-seed`, and stage 2 is compiled from
   `builder-hex0-x86-stage2.hex0` by stage 1.
 - **Citations:** `B2:<line>` refers to that stage-2 file.
@@ -17,7 +19,7 @@ programs measured each behaviour.  `seed/SPEC.md` (section 10) and
   built by host `gcc -m32 -static -nostdlib` with its own `int 0x80` stubs:
   no libc and no tcc.
 
-**What the checks use, and what is kept as evidence.**  `./check-all.sh`
+**What the checks use, and what is kept as evidence.**  `./check-all.sh --hex0`
 runs none of the five measurement boots.  Two of its steps borrow tools
 from this directory:
 

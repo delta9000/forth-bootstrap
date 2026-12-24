@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Download the four archives the route reads and check their sha256.
+"""Fetch the three inputs for the Forth boot and check their SHA-256.
 
-    python3 tools/fetch-archives.py [PATH ...]
+    python3 tools/fetch-archives.py [--hex0] [PATH ...]
 
-From the repository root.  The pins are tinycc/SOURCES (tcc, Mes and
-live-bootstrap, which the boot checks again with its own sha256sum) and
-tinycc/builder-hex0.SOURCES (the kernel, which is not on the boot's disk).
-Each archive goes to the build-out/ path its pin names, and is used only
-if its sha256 is the pinned one.  Files already in place with the right
-sha256 are kept.  With PATH arguments, only those paths are fetched.
+Read the pins for TinyCC, Mes and live-bootstrap from tinycc/SOURCES.
+The appendix comparison (--hex0) also needs the kernel archive pinned
+in tinycc/builder-hex0.SOURCES. With PATH arguments, fetch only those
+pinned paths. Reuse files whose digest already matches.
 
 Sources: the fork of tcc and Mes at the URLs of live-bootstrap's
 steps/tcc-0.9.26/sources and steps/mes-0.28/sources (Mes from the GNU
@@ -16,7 +14,13 @@ mirror network, then mirrors.kernel.org, then ftp.gnu.org), and
 live-bootstrap and builder-hex0 as GitHub's archives of the pinned
 commits.  Needs curl.
 """
-import hashlib, os, pathlib, subprocess, sys, tempfile
+import argparse
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PINS = ["tinycc/SOURCES", "tinycc/builder-hex0.SOURCES"]
@@ -42,12 +46,18 @@ def sha(path):
 def main():
     os.chdir(ROOT)
     pinned = {}
-    for pins in PINS:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--hex0", action="store_true", help="include the appendix kernel")
+    parser.add_argument("paths", nargs="*", metavar="PATH")
+    args = parser.parse_args()
+    manifests = PINS if args.hex0 or args.paths else PINS[:1]
+    for pins in manifests:
         for line in pathlib.Path(pins).read_text().splitlines():
             if line.strip() and not line.startswith("#"):
                 digest, path = line.split()
                 pinned[path] = digest
-    wanted = sys.argv[1:] or list(pinned)
+    wanted = args.paths or list(pinned)
     unknown = [p for p in wanted if p not in pinned]
     if unknown:
         sys.exit(f"fetch-archives: not pinned in {' or '.join(PINS)}: {' '.join(unknown)}")
@@ -73,7 +83,7 @@ def main():
                 bad += 1
     if bad:
         sys.exit(f"fetch-archives: {bad} archive(s) missing or wrong")
-    print(f"fetch-archives: all {len(wanted)} archives in place, sha256 as pinned")
+    print(f"fetch-archives: {len(wanted)} archive(s) in place, sha256 as pinned")
 
 
 main()

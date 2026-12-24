@@ -1,7 +1,7 @@
-\ tinycc/jobs/tcc-first.fth -- the i386 seed's job that compiles the
+\ tinycc/jobs/tcc-first.fth -- the Forth job that compiles the
 \ first tcc.
 \
-\     seed-forth forth/010-lib.fth tinycc/jobs/tcc-first.fth \
+\     /seed-forth /boot/start.fth /tinycc/jobs/tcc-first.fth \
 \         OUT SOURCE INCLUDE INCLUDE-LINUX
 \
 \ The library reads this file because it is the second argument, and the

@@ -24,7 +24,7 @@
 #    lowered and never above 0x28000000; no read of descriptor 0; every C
 #    file closed; the output file opened after everything else was read.
 #    Linux is the kernel here, so this shows the calls made, not
-#    builder-hex0's answers; tests/tinycc/one-boot-check.sh is the
+#    builder-hex0's answers; tests/tinycc/one-boot-check.sh --hex0 is the
 #    run on builder-hex0.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
